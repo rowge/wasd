@@ -140,7 +140,7 @@ chmod 0755 /usr/bin/wasd-look /usr/bin/wasd-launchers /usr/bin/wasd-updater /usr
 # Keep every other lock setting. Only the picture is set, to the login picture.
 /usr/libexec/wasd-apply-look --sync-lock throne.jpg
 install -d /usr/share/wasd/install
-for qml in Main.qml DiskPage.qml UserPage.qml LookPage.qml AppsPage.qml SystemPage.qml PageFooter.qml Complete.qml LiveHost.qml InstallStatus.qml; do
+for qml in Main.qml DiskPage.qml UserPage.qml LookPage.qml AppsPage.qml SystemPage.qml PageFooter.qml Complete.qml LiveHost.qml InstallStatus.qml SavedPage.qml; do
     install -m 0644 "/ctx/wasd-install/${qml}" "/usr/share/wasd/install/${qml}"
 done
 install -m 0644 /ctx/wasd-install/disks.py /usr/libexec/disks.py
@@ -748,6 +748,7 @@ PY
 test -s /usr/share/wasd/install/Complete.qml
 test -s /usr/share/wasd/install/UserPage.qml
 test -s /usr/share/wasd/install/LiveHost.qml
+test -s /usr/share/wasd/install/SavedPage.qml
 test -x /usr/bin/wasd-install
 test -x /usr/bin/wasd-qml
 test -x /usr/bin/wasd-complete
