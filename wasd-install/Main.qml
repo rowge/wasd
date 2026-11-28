@@ -52,6 +52,10 @@ Window {
     property string appsOpen: "general"
     property string appQuery: ""
     property string savedLine: ""
+    property bool savedOffer: false
+    property bool savedInstallOk: false
+    property var savedChoices: null
+    property var savedLines: []
     property bool advancedOpen: false
     property bool gamesOpen: false
     property string gamesMode: "off"
@@ -209,7 +213,7 @@ Window {
     ]
     readonly property string networkStatus: networkConnected
             ? ("Connected." + (networkDetail ? " " + networkDetail + "." : ""))
-            : "No connection detected, expand to configure."
+            : "No connection detected, you can choose your Wi-Fi connection after the reboot, during Completing the install."
 
     ListModel {
         id: disks
@@ -1070,7 +1074,244 @@ Window {
             installStage = ""
         if (index !== page)
             confirmNo()
+        savedOffer = false
         page = index
+    }
+
+    function diskForDevice(device) {
+        if (!device)
+            return -1
+        for (let i = 0; i < disks.count; i++) {
+            if (disks.get(i).device === device)
+                return i
+        }
+        return -1
+    }
+
+    function savedNameList(value) {
+        if (!value || value.length === undefined)
+            return []
+        const names = []
+        for (let i = 0; i < value.length; i++) {
+            const item = value[i]
+            const name = typeof item === "string" ? item : (item && item.name) || ""
+            if (name && names.indexOf(name) < 0)
+                names.push(name)
+        }
+        return names
+    }
+
+    function savedPicture(name, list, fallback) {
+        const text = String(name || "")
+        if (!/^[A-Za-z0-9._-]+$/.test(text))
+            return fallback
+        if (list && list.length && list.indexOf(text) < 0)
+            return fallback
+        return text
+    }
+
+    function savedGroups(rows) {
+        const apps = []
+        const games = []
+        const emulators = []
+        const other = []
+        const list = rows || []
+        for (let i = 0; i < list.length; i++) {
+            const name = list[i] && list[i].name
+            if (!name)
+                continue
+            if (appNames.indexOf(name) >= 0)
+                apps.push(name)
+            else if (gameNames.indexOf(name) >= 0)
+                games.push(name)
+            else if (emulatorNames.indexOf(name) >= 0)
+                emulators.push(name)
+            else
+                other.push(name)
+        }
+        return { apps: apps, games: games, emulators: emulators, other: other }
+    }
+
+    function knownNames(value, allowed) {
+        const names = savedNameList(value)
+        const kept = []
+        for (let i = 0; i < names.length; i++) {
+            if (allowed.indexOf(names[i]) >= 0)
+                kept.push(names[i])
+        }
+        return kept
+    }
+
+    function savedGamesNote(saved, osIndex) {
+        const games = saved.games
+        if (!games || !games.mode || games.mode === "off")
+            return { ok: true, line: "Games drive: the whole drive is WASD." }
+        if (games.mode === "split") {
+            const osGb = parseInt(games.osGb, 10)
+            const gamesGb = parseInt(games.gamesGb, 10)
+            if (!isFinite(osGb) || !isFinite(gamesGb) || osGb < 64 || gamesGb < 32)
+                return { ok: false, line: "The saved game sizes do not fit." }
+            if (osIndex < 0)
+                return { ok: false, line: "" }
+            if (osGb + gamesGb > usableOf(osIndex))
+                return { ok: false, line: "The saved game sizes do not fit this drive." }
+            return {
+                ok: true,
+                line: "Games drive: WASD keeps the first " + osGb + " GB. The rest is /games. The games on this drive are erased and created again."
+            }
+        }
+        const target = diskForDevice(String(games.device || ""))
+        if (target < 0 || target === osIndex)
+            return { ok: false, line: "The games drive from that install is not here." }
+        const row = disks.get(target)
+        if (games.mode === "keep") {
+            if (row.hibernated || String(row.uuid || "") !== String(games.uuid || "") || String(row.part || "") !== String(games.part || ""))
+                return { ok: false, line: "The games drive from that install is not here." }
+            return { ok: true, line: "Games drive: " + driveLabel(target) + " is kept. It will not be erased." }
+        }
+        if (games.mode === "format") {
+            if (row.windows)
+                return { ok: false, line: "The games drive has Windows on it. Change something to choose it again." }
+            return { ok: true, line: "Games drive: " + driveLabel(target) + " will be erased and used for /games." }
+        }
+        return { ok: false, line: "The games choice could not be read." }
+    }
+
+    function offerSaved(saved) {
+        if (!saved || typeof saved !== "object")
+            return
+        const user = String(saved.user || "").trim()
+        const host = String(saved.hostname || "").trim().toLowerCase()
+        if (!/^[a-z][a-z0-9-]{0,31}$/.test(user) || user === "root")
+            return
+        if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(host))
+            return
+        const copy = saved
+        copy.user = user
+        copy.hostname = host
+        copy.avatar = savedPicture(saved.avatar, files.icons, "knight.jpg")
+        copy.loading = savedPicture(saved.loading, files.loading, "stained-glass.jpg")
+        copy.login = savedPicture(saved.login, files.login, "throne.jpg")
+        copy.wallpaper = savedPicture(saved.wallpaper, files.wallpapers, "stained-glass.jpg")
+        copy.launchers = knownNames(saved.launchers, launcherNames)
+        copy.agents = knownNames(saved.agents, agentNames)
+        copy.password = saved.password === true
+        savedChoices = copy
+        const lines = [
+            "Username: " + user,
+            "Computer name: " + host,
+            copy.password ? "Password: set after the reboot." : "No password.",
+            "Account picture: " + copy.avatar,
+            "Loading picture: " + copy.loading,
+            "Sign-in picture: " + copy.login,
+            "Desktop picture: " + copy.wallpaper
+        ]
+        const groups = savedGroups(saved.apps)
+        lines.push("Apps: " + (groups.apps.concat(groups.other).join(", ") || "None"))
+        lines.push("Games: " + (groups.games.join(", ") || "None"))
+        lines.push("Emulators: " + (groups.emulators.join(", ") || "None"))
+        lines.push("Launchers: " + (copy.launchers.join(", ") || "None"))
+        lines.push("Agents: " + (copy.agents.join(", ") || "None"))
+        const index = diskForDevice(String(saved.device || ""))
+        let ok = index >= 0
+        if (index < 0) {
+            lines.push("The drive from that install is not on this computer.")
+        } else {
+            let drive = "Drive: " + driveLabel(index) + ". This drive will be erased."
+            if (disks.get(index).windows) {
+                drive += " Windows is on it."
+                ok = false
+            }
+            lines.push(drive)
+        }
+        const gamesNote = savedGamesNote(saved, index)
+        if (gamesNote.line)
+            lines.push(gamesNote.line)
+        if (!gamesNote.ok)
+            ok = false
+        savedLines = lines
+        savedInstallOk = ok
+        savedOffer = true
+        page = 0
+    }
+
+    function declineSaved() {
+        userName = ""
+        setPassword = false
+        page = 0
+        savedOffer = false
+    }
+
+    function savedInstallBody() {
+        if (!savedInstallOk || !savedChoices)
+            return ""
+        const saved = savedChoices
+        const index = diskForDevice(String(saved.device || ""))
+        if (index < 0)
+            return ""
+        const row = disks.get(index)
+        if (row.windows)
+            return ""
+        const payload = {
+            disk: row.name,
+            device: row.device,
+            hostname: saved.hostname,
+            user: saved.user,
+            avatar: saved.avatar || "",
+            password: saved.password === true,
+            loading: saved.loading,
+            login: saved.login,
+            theme: "We10XOS-dark",
+            wallpaper: saved.wallpaper,
+            apps: saved.apps || [],
+            agents: saved.agents || [],
+            launchers: saved.launchers || []
+        }
+        const games = saved.games
+        if (games && games.mode === "split") {
+            payload.games = {
+                mode: "split",
+                osGb: parseInt(games.osGb, 10),
+                gamesGb: parseInt(games.gamesGb, 10),
+                bytes: Math.round(row.bytes || 0)
+            }
+        } else if (games && (games.mode === "keep" || games.mode === "format")) {
+            const target = diskForDevice(String(games.device || ""))
+            if (target < 0 || target === index)
+                return ""
+            const grow = disks.get(target)
+            const copy = { mode: games.mode, device: grow.device, disk: grow.name, confirmed: true }
+            if (games.mode === "keep") {
+                copy.part = grow.part || ""
+                copy.fstype = grow.fstype || ""
+                copy.uuid = grow.uuid || ""
+                if (games.libraries)
+                    copy.libraries = games.libraries
+            }
+            payload.games = copy
+        }
+        return JSON.stringify(payload, null, 2)
+    }
+
+    function installSaved() {
+        if (!savedInstallOk)
+            return
+        const body = savedInstallBody()
+        if (!body)
+            return
+        if (bridge || !liveSession) {
+            savedLine = "Saved your choices. Nothing was erased."
+            savedOffer = false
+            if (bridge)
+                bridge.save(body)
+            return
+        }
+        if (!liveLoader.item) {
+            savedLine = "The installer is not ready. Nothing was erased."
+            return
+        }
+        beginInstallStatus()
+        liveLoader.item.erase(utf8Base64(body))
     }
 
     function stageRank(stage) {
@@ -1771,6 +2012,8 @@ Window {
         }
         if (disks.count > 0)
             assignLayout()
+        if (data.saved)
+            offerSaved(data.saved)
     }
 
     function diskSnapshot() {
@@ -1951,7 +2194,7 @@ Window {
 
             Loader {
                 anchors.fill: parent
-                sourceComponent: win.installStage !== "" ? statusComp : win.page === 0 ? userComp : win.page === 1 ? lookComp : win.page === 2 ? appsComp : win.page === 3 ? systemComp : diskComp
+                sourceComponent: win.installStage !== "" ? statusComp : win.savedOffer ? savedComp : win.page === 0 ? userComp : win.page === 1 ? lookComp : win.page === 2 ? appsComp : win.page === 3 ? systemComp : diskComp
             }
         }
     }
@@ -2221,6 +2464,10 @@ Window {
         DiskPage { host: win }
     }
     Component {
+        id: savedComp
+        SavedPage { host: win }
+    }
+    Component {
         id: userComp
         UserPage { host: win }
     }
@@ -2257,6 +2504,8 @@ Window {
         }
         function onFilesReady(payload) {
             win.files = JSON.parse(payload)
+            if (win.savedOffer && win.savedChoices)
+                win.offerSaved(win.savedChoices)
         }
         function onStatusLine(line) {
             if (win.installStage === "done" || win.installStage === "failed")

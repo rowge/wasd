@@ -511,7 +511,28 @@ def shown_disks(payload, extra_banned=()):
     return shown
 
 
-def live_disks():
+CHOICES_FILE = "wasd-choices.json"
+MAX_CHOICES_BYTES = 262144
+CHOICE_FS = {"btrfs", "ext4", "xfs"}
+_SAVED_KEYS = (
+    "user",
+    "hostname",
+    "avatar",
+    "loading",
+    "login",
+    "theme",
+    "wallpaper",
+    "apps",
+    "agents",
+    "launchers",
+    "games",
+    "device",
+    "disk",
+    "password",
+)
+
+
+def read_block_devices():
     result = subprocess.run(
         [
             "lsblk", "-J", "-b", "-o",
@@ -523,11 +544,170 @@ def live_disks():
     )
     payload = json.loads(result.stdout)
     annotate_ntfs(payload)
-    return shown_disks(payload, live_usb_from_os())
+    return payload
+
+
+def live_disks():
+    return shown_disks(read_block_devices(), live_usb_from_os())
+
+
+def load_choices_file(path):
+    """Read one choices file. A password string or Wi-Fi entry is dropped."""
+    path = Path(path)
+    try:
+        if path.is_symlink() or not path.is_file():
+            return None
+        info = path.stat()
+        if info.st_size <= 0 or info.st_size > MAX_CHOICES_BYTES:
+            return None
+        if path.resolve().parent != path.parent.resolve():
+            return None
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    password = data.get("password", None)
+    for key in ("password", "wifi", "wipe", "tcp"):
+        data.pop(key, None)
+    if isinstance(password, bool):
+        data["password"] = password
+    return data
+
+
+def choices_at_root(root):
+    """wasd-choices.json at the root of a filesystem, not through a link."""
+    root = Path(root)
+    try:
+        if root.is_symlink() or not root.is_dir():
+            return None
+    except OSError:
+        return None
+    return load_choices_file(root / CHOICES_FILE)
+
+
+def public_saved(data, part="", uuid="", label=""):
+    kept = {}
+    for key in _SAVED_KEYS:
+        if key not in data:
+            continue
+        if key == "password" and not isinstance(data[key], bool):
+            continue
+        kept[key] = data[key]
+    if part:
+        kept["foundPart"] = part
+    if uuid:
+        kept["foundUuid"] = uuid
+    if label:
+        kept["foundLabel"] = label
+    return kept
+
+
+def _remember_choice(found, data, node):
+    if not data:
+        return
+    label = str(node.get("label") or "")
+    found.append(
+        (
+            label.casefold() == "games",
+            disk_bytes(node.get("size")),
+            public_saved(
+                data,
+                str(node.get("name") or ""),
+                str(node.get("uuid") or ""),
+                label,
+            ),
+        )
+    )
+
+
+def _mount_and_read_choices(name):
+    """Mount one partition read-only, look for the choices file, and unmount it."""
+    if not PART_NAME.fullmatch(name or ""):
+        return None
+    device = Path("/dev") / name
+    try:
+        if not device.exists():
+            return None
+    except OSError:
+        return None
+    mountpoint = Path(tempfile.mkdtemp(prefix="wasd-choices-"))
+    mounted = False
+    try:
+        result = subprocess.run(
+            ["mount", "-o", "ro", str(device), str(mountpoint)],
+            capture_output=True,
+            text=True,
+        )
+        if result.returncode != 0:
+            return None
+        mounted = True
+        return choices_at_root(mountpoint)
+    finally:
+        if mounted:
+            subprocess.run(["umount", str(mountpoint)], capture_output=True)
+        try:
+            mountpoint.rmdir()
+        except OSError:
+            pass
+
+
+def find_saved_choices(payload, reader=None):
+    """Find wasd-choices.json on a filesystem that is not the live USB.
+
+    An already mounted filesystem is read in place. A games-labeled
+    filesystem that is not mounted is mounted read-only. Nothing is erased.
+    """
+    if reader is None:
+        reader = _mount_and_read_choices
+    data = json.loads(payload) if isinstance(payload, str) else payload
+    banned = set(live_disk_names(data))
+    found = []
+    pending = []
+    for dev in data.get("blockdevices") or []:
+        if dev.get("type") != "disk":
+            continue
+        disk_name = str(dev.get("name") or "")
+        if disk_name in banned:
+            continue
+        for node in walk(dev):
+            if node is dev:
+                continue
+            name = str(node.get("name") or "")
+            if not PART_NAME.fullmatch(name):
+                continue
+            loaded = None
+            for mount in _mounts(node):
+                if mount == "/run/initramfs/live" or mount.startswith("/run/initramfs/"):
+                    continue
+                loaded = choices_at_root(mount)
+                if loaded:
+                    break
+            if loaded:
+                _remember_choice(found, loaded, node)
+                continue
+            label = str(node.get("label") or "")
+            fs = (node.get("fstype") or "").lower()
+            if label.casefold() == "games" and fs in CHOICE_FS and not _mounts(node):
+                pending.append(node)
+    if not found and os.environ.get("WASD_DISK_PROBE") != "0":
+        for node in pending:
+            try:
+                loaded = reader(str(node.get("name") or ""))
+            except OSError:
+                loaded = None
+            if loaded:
+                _remember_choice(found, loaded, node)
+                break
+    if not found:
+        return None
+    found.sort(key=lambda item: (item[0], item[1]), reverse=True)
+    return found[0][2]
 
 
 def live_payload():
-    disks = live_disks()
+    payload = read_block_devices()
+    disks = shown_disks(payload, live_usb_from_os())
     warnings = []
     if any(disk["windows"] for disk in disks):
         warnings.append("Turn off BitLocker and fast startup in Windows before you install.")
@@ -543,7 +723,14 @@ def live_payload():
         warnings.append("This computer has very little memory. The install may fail.")
     if not disks:
         warnings.append("No disks were found.")
-    return {"warnings": warnings, "blocked": legacy or not disks, "disks": disks}
+    body = {"warnings": warnings, "blocked": legacy or not disks, "disks": disks}
+    try:
+        saved = find_saved_choices(payload)
+    except (OSError, ValueError, TypeError):
+        saved = None
+    if saved:
+        body["saved"] = saved
+    return body
 
 
 def self_check():
@@ -762,3 +949,109 @@ def self_check():
         (root / "steamapps").mkdir()
         if libraries_at(root) != ["."]:
             raise SystemExit(f"a library at the root was missed {libraries_at(root)}")
+    with tempfile.TemporaryDirectory(prefix="wasd-saved-") as raw:
+        root = Path(raw)
+        secret = {
+            "user": "alex",
+            "hostname": "wasd",
+            "password": True,
+            "wifi": {"ssid": "Home", "passphrase": "nope"},
+            "wipe": [{"device": "sda", "disk": "Old", "confirmed": True}],
+            "launchers": ["Battle.net"],
+            "device": "nvme0n1",
+            "disk": "Disk",
+        }
+        (root / CHOICES_FILE).write_text(json.dumps(secret), encoding="utf-8")
+        loaded = choices_at_root(root)
+        if (
+            loaded is None
+            or loaded.get("password") is not True
+            or "wifi" in loaded
+            or "wipe" in loaded
+            or "passphrase" in json.dumps(loaded)
+        ):
+            raise SystemExit(f"saved choices dropped the password setting {loaded}")
+        if loaded.get("user") != "alex" or loaded.get("launchers") != ["Battle.net"]:
+            raise SystemExit(f"saved choices dropped a field {loaded}")
+        (root / CHOICES_FILE).write_text(
+            json.dumps(dict(secret, password="secret")),
+            encoding="utf-8",
+        )
+        leaked = choices_at_root(root)
+        if leaked is None or "password" in leaked or "secret" in json.dumps(leaked):
+            raise SystemExit(f"saved choices kept a password {leaked}")
+        (root / CHOICES_FILE).unlink()
+        (root / "other.json").write_text("{}", encoding="utf-8")
+        (root / CHOICES_FILE).symlink_to(root / "other.json")
+        if choices_at_root(root) is not None:
+            raise SystemExit("a symlink was read as saved choices")
+        mounted = {
+            "blockdevices": [
+                {
+                    "name": "nvme0n1",
+                    "type": "disk",
+                    "children": [
+                        {
+                            "name": "nvme0n1p2",
+                            "fstype": "btrfs",
+                            "label": "games",
+                            "uuid": "abcdefab-1234-1234-1234-123456789abc",
+                            "size": 1000,
+                            "mountpoints": [str(root)],
+                        }
+                    ],
+                }
+            ]
+        }
+        (root / CHOICES_FILE).unlink()
+        (root / CHOICES_FILE).write_text(json.dumps(secret), encoding="utf-8")
+
+        def refuse_mount(name):
+            raise SystemExit(f"a mounted choices file was mounted again {name}")
+
+        found = find_saved_choices(mounted, refuse_mount)
+        if found is None or found.get("user") != "alex" or found.get("foundPart") != "nvme0n1p2":
+            raise SystemExit(f"a mounted choices file was missed {found}")
+        if found.get("password") is not True or "wifi" in found:
+            raise SystemExit(f"a mounted choices file dropped the password setting {found}")
+        unmounted = {
+            "blockdevices": [
+                {
+                    "name": "nvme0n1",
+                    "type": "disk",
+                    "children": [
+                        {
+                            "name": "nvme0n1p3",
+                            "fstype": "btrfs",
+                            "label": "games",
+                            "uuid": "abcdefab-1234-1234-1234-123456789abd",
+                            "size": 2000,
+                        }
+                    ],
+                }
+            ]
+        }
+        seen = []
+
+        def fake_mount(name):
+            seen.append(name)
+            return {"user": "alex", "hostname": "wasd", "password": True}
+
+        found = find_saved_choices(unmounted, fake_mount)
+        if seen != ["nvme0n1p3"] or found is None or found.get("user") != "alex":
+            raise SystemExit(f"an unmounted games filesystem was skipped {seen} {found}")
+        if found.get("password") is not True or "wifi" in found:
+            raise SystemExit(f"an unmounted read dropped the password setting {found}")
+        leaked = find_saved_choices(
+            unmounted,
+            lambda name: {"user": "alex", "hostname": "wasd", "password": "secret"},
+        )
+        if leaked is None or "password" in leaked or "secret" in json.dumps(leaked):
+            raise SystemExit(f"an unmounted read kept a password {leaked}")
+        seen.clear()
+        os.environ["WASD_DISK_PROBE"] = "0"
+        try:
+            if find_saved_choices(unmounted, fake_mount) is not None or seen:
+                raise SystemExit("a choices probe ran while probes were off")
+        finally:
+            os.environ.pop("WASD_DISK_PROBE", None)

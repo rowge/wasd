@@ -89,18 +89,19 @@ Item {
 
             Item {
                 width: parent.width
-                height: 52
+                height: Math.max(52, networkStatusText.implicitHeight + 20)
 
                 Text {
                     anchors.left: parent.left
                     anchors.leftMargin: 4
-                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.top: networkStatusText.top
                     text: host.networkOpen ? "▾" : "▸"
                     color: host.muted
                     font.pixelSize: 16
                 }
 
                 Text {
+                    id: networkStatusText
                     objectName: "networkStatus"
                     anchors.left: parent.left
                     anchors.right: parent.right
@@ -110,7 +111,7 @@ Item {
                     color: host.networkConnected ? host.ink : host.muted
                     font.family: host.bodyFont
                     font.pixelSize: 16
-                    elide: Text.ElideRight
+                    wrapMode: Text.WordWrap
                 }
 
                 MouseArea {

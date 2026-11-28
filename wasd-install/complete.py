@@ -1010,8 +1010,21 @@ def steam_library_program():
 
 
 def public_choices(data):
-    """The copy that can sit next to the games. The password and Wi-Fi stay off it."""
-    return {key: value for key, value in data.items() if key not in {"password", "wifi"}}
+    """The copy that can sit next to the games.
+
+    The password setting is only yes or no. A password string and the
+    Wi-Fi entry stay off this copy.
+    """
+    kept = {}
+    for key, value in data.items():
+        if key == "wifi":
+            continue
+        if key == "password":
+            if isinstance(value, bool):
+                kept[key] = value
+            continue
+        kept[key] = value
+    return kept
 
 
 def games_root():
@@ -1576,8 +1589,11 @@ def self_check():
         "wifi": {"ssid": "Home", "security": "WPA2"},
         "launchers": ["Battle.net"],
     })
-    if "password" in public or "wifi" in public or public.get("user") != "alex":
-        raise SystemExit(f"the games copy kept a secret {public}")
+    if public.get("password") is not True or "wifi" in public or public.get("user") != "alex":
+        raise SystemExit(f"the games copy dropped the password setting {public}")
+    leaked = public_choices({"password": "secret", "user": "alex", "wifi": {"passphrase": "nope"}})
+    if "password" in leaked or "wifi" in leaked or "secret" in json.dumps(leaked):
+        raise SystemExit(f"the games copy kept a secret {leaked}")
     if public.get("launchers") != ["Battle.net"]:
         raise SystemExit(f"the games copy dropped a choice {public}")
     windows = tmp / "windows-games"
