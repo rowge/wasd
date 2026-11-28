@@ -804,6 +804,9 @@ test -s /usr/share/polkit-1/actions/org.wasd.wifi.policy
 test -s /usr/share/polkit-1/actions/org.wasd.apps.policy
 grep -q '/usr/libexec/wasd-install-apps' /usr/share/polkit-1/actions/org.wasd.apps.policy
 test -s /usr/share/polkit-1/actions/org.wasd.choices.policy
+test -s /usr/share/polkit-1/actions/org.wasd.live-info.policy
+grep -q '/usr/libexec/wasd-live-info' /usr/share/polkit-1/actions/org.wasd.live-info.policy
+grep -q -- '--read-mount' /usr/share/polkit-1/actions/org.wasd.live-info.policy
 test -s /usr/share/polkit-1/actions/org.wasd.agents.policy
 grep -q '/usr/libexec/wasd-apply-choices' /usr/share/polkit-1/actions/org.wasd.choices.policy
 grep -q '/usr/libexec/wasd-install-agents' /usr/share/polkit-1/actions/org.wasd.agents.policy
@@ -1061,6 +1064,7 @@ APPS_FILES = (
     "/usr/libexec/wasd-apply-look",
     "/usr/libexec/disks.py",
     "/usr/libexec/wasd-live-info",
+    "/usr/share/polkit-1/actions/org.wasd.live-info.policy",
     "/usr/libexec/wasd-erase",
     "/usr/libexec/wasd-awake",
     "/usr/libexec/wasd-game-power",

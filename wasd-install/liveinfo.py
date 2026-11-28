@@ -8,10 +8,15 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, "/usr/libexec")
 
-from disks import live_payload  # noqa: E402
+from disks import live_payload, read_mounted_choices  # noqa: E402
 
 
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "--read-mount":
+        data = read_mounted_choices(sys.argv[2])
+        if data:
+            print(json.dumps(data))
+        return 0
     try:
         print(json.dumps(live_payload()))
     except Exception:

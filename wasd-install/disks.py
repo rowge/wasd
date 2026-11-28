@@ -621,16 +621,40 @@ def _remember_choice(found, data, node):
     )
 
 
-def _mount_and_read_choices(name):
-    """Mount one partition read-only, look for the choices file, and unmount it."""
+def _is_games_partition(name):
+    """True when this partition is a games filesystem the installer may read."""
     if not PART_NAME.fullmatch(name or ""):
-        return None
+        return False
     device = Path("/dev") / name
     try:
         if not device.exists():
-            return None
+            return False
+        result = subprocess.run(
+            ["lsblk", "-J", "-o", "LABEL,FSTYPE", str(device)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
     except OSError:
-        return None
+        return False
+    if result.returncode != 0:
+        return False
+    try:
+        payload = json.loads(result.stdout)
+    except json.JSONDecodeError:
+        return False
+    devices = payload.get("blockdevices") or []
+    if not devices:
+        return False
+    row = devices[0]
+    label = str(row.get("label") or "")
+    fs = str(row.get("fstype") or "").lower()
+    return label.casefold() == "games" and fs in CHOICE_FS
+
+
+def _mount_root(name):
+    """Mount one partition read-only, look for the choices file, and unmount it."""
+    device = Path("/dev") / name
     mountpoint = Path(tempfile.mkdtemp(prefix="wasd-choices-"))
     mounted = False
     try:
@@ -650,6 +674,56 @@ def _mount_and_read_choices(name):
             mountpoint.rmdir()
         except OSError:
             pass
+
+
+def _choices_from_helper(text):
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    return public_saved(data) or None
+
+
+def _root_read_command(name):
+    helper = os.environ.get("WASD_CHOICES_HELPER", "/usr/libexec/wasd-live-info")
+    command = [helper, "--read-mount", name]
+    if os.environ.get("WASD_CHOICES_NO_PKEXEC") != "1":
+        command.insert(0, "pkexec")
+    return command
+
+
+def _ask_root_to_read(name):
+    """Ask the live session to mount a games filesystem read-only."""
+    if not PART_NAME.fullmatch(name or ""):
+        return None
+    try:
+        result = subprocess.run(
+            _root_read_command(name),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return None
+    if result.returncode != 0:
+        return None
+    return _choices_from_helper(result.stdout)
+
+
+def read_mounted_choices(name):
+    """Read choices from one games partition. This only mounts when it is root."""
+    if os.geteuid() != 0 or not _is_games_partition(name):
+        return None
+    return _mount_root(name)
+
+
+def _mount_and_read_choices(name):
+    """Mount one games partition read-only, or ask the root helper to do it."""
+    if os.geteuid() != 0:
+        return _ask_root_to_read(name)
+    return read_mounted_choices(name)
 
 
 def find_saved_choices(payload, reader=None):
@@ -1048,6 +1122,26 @@ def self_check():
         )
         if leaked is None or "password" in leaked or "secret" in json.dumps(leaked):
             raise SystemExit(f"an unmounted read kept a password {leaked}")
+        helper = root / "helper"
+        helper.write_text(
+            "#!/bin/sh\n"
+            "printf '%s\\n' "
+            "'{\"user\":\"alex\",\"hostname\":\"wasd\",\"password\":\"secret\","
+            "\"wifi\":{\"passphrase\":\"nope\"}}'\n",
+            encoding="utf-8",
+        )
+        helper.chmod(0o755)
+        os.environ["WASD_CHOICES_HELPER"] = str(helper)
+        os.environ["WASD_CHOICES_NO_PKEXEC"] = "1"
+        try:
+            if _ask_root_to_read("not-a-disk") is not None:
+                raise SystemExit("a choices helper ran for a bad partition name")
+            asked = _ask_root_to_read("nvme0n1p3")
+            if asked is None or asked.get("user") != "alex" or "password" in asked or "wifi" in asked:
+                raise SystemExit(f"the choices helper kept a secret {asked}")
+        finally:
+            os.environ.pop("WASD_CHOICES_HELPER", None)
+            os.environ.pop("WASD_CHOICES_NO_PKEXEC", None)
         seen.clear()
         os.environ["WASD_DISK_PROBE"] = "0"
         try:
