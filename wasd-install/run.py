@@ -989,7 +989,7 @@ def qml_app(save_path, shot_dir, live):
         window.setProperty("networkConnected", False)
         window.setProperty("networkOpen", True)
         pump(50)
-        if window.property("networkStatus") != "No connection detected, expand to configure.":
+        if window.property("networkStatus") != "No connection detected, you can choose your Wi-Fi connection after the reboot, during Completing the install.":
             raise SystemExit(f"offline status was {window.property('networkStatus')}")
         grab(shot / "system-network.png")
         system_scroll = quick.findChild(QQuickItem, "systemScroll")
@@ -1342,6 +1342,138 @@ def qml_app(save_path, shot_dir, live):
         pump(50)
         if window.property("installStage") or int(window.property("page") or 0) != 4:
             raise SystemExit(f"the failure stayed up: {window.property('installStage')} page {window.property('page')}")
+        saved_disk = {
+            "name": "Samsung 990",
+            "device": "nvme0n1",
+            "size": "2 TB",
+            "bytes": 2_000_000_000_000,
+            "windows": False,
+            "occupied": False,
+            "solid": True,
+        }
+        games_disk = {
+            "name": "Games",
+            "device": "nvme1n1",
+            "size": "1 TB",
+            "bytes": 1_000_000_000_000,
+            "windows": False,
+            "occupied": True,
+            "games": True,
+            "part": "nvme1n1p1",
+            "fstype": "btrfs",
+            "uuid": "abcdefab-1234-1234-1234-123456789abc",
+            "solid": True,
+        }
+        saved_choice = {
+            "user": "alex",
+            "hostname": "wasd",
+            "password": True,
+            "wifi": {"ssid": "Home", "passphrase": "nope"},
+            "avatar": "knight.jpg",
+            "loading": "stained-glass.jpg",
+            "login": "throne.jpg",
+            "theme": "We10XOS-dark",
+            "wallpaper": "stained-glass.jpg",
+            "device": "nvme0n1",
+            "disk": "Old name",
+            "apps": [{"name": "Discord", "id": "com.discordapp.Discord"}],
+            "launchers": ["Battle.net"],
+            "agents": ["Grok"],
+            "games": {
+                "mode": "keep",
+                "device": "nvme1n1",
+                "disk": "Games",
+                "part": "nvme1n1p1",
+                "fstype": "btrfs",
+                "uuid": "abcdefab-1234-1234-1234-123456789abc",
+            },
+        }
+        window.applyLive(json.dumps({
+            "warnings": [],
+            "blocked": False,
+            "disks": [dict(saved_disk, windows=True), games_disk],
+            "saved": saved_choice,
+        }))
+        pump(50)
+        if window.property("savedOffer") is not True or window.property("savedInstallOk") is True:
+            raise SystemExit("a saved install offered to erase Windows")
+        window.applyLive(json.dumps({
+            "warnings": [],
+            "blocked": False,
+            "disks": [saved_disk, games_disk],
+            "saved": saved_choice,
+        }))
+        pump(50)
+        if window.property("savedOffer") is not True or window.property("savedInstallOk") is not True:
+            raise SystemExit(f"saved choices were not offered: {window.property('savedInstallOk')}")
+        raw_lines = window.property("savedLines")
+        if hasattr(raw_lines, "toVariant"):
+            raw_lines = raw_lines.toVariant()
+        lines = "\n".join(str(item) for item in (raw_lines or []))
+        if "Username: alex" not in lines or "Computer name: wasd" not in lines:
+            raise SystemExit(f"saved lines were {lines}")
+        if "Password: set after the reboot." not in lines:
+            raise SystemExit(f"the saved password setting was hidden: {lines}")
+        if "passphrase" in lines or "nope" in lines:
+            raise SystemExit("saved lines showed a secret")
+        title = quick.findChild(QQuickItem, "savedChoicesTitle")
+        if title is None or "another install" not in (title.property("text") or ""):
+            raise SystemExit("the saved choices window did not open")
+        install_label = quick.findChild(QQuickItem, "savedInstallLabel")
+        if install_label is None or install_label.property("text") != "Use these settings and install right now":
+            actual = None if install_label is None else install_label.property("text")
+            raise SystemExit(f"the install button was {actual}")
+        if quick.findChild(QQuickItem, "savedPasswordCard") is not None:
+            raise SystemExit("the password window is still there")
+        if not QMetaObject.invokeMethod(window, "declineSaved"):
+            raise SystemExit("declineSaved did not run")
+        pump(50)
+        if window.property("savedOffer") is True or int(window.property("page") or 0) != 0:
+            raise SystemExit("changing something stayed on the saved choices")
+        if window.property("userName") not in ("", None):
+            raise SystemExit("changing something filled the username")
+        window.applyLive(json.dumps({
+            "warnings": [],
+            "blocked": False,
+            "disks": [saved_disk, games_disk],
+            "saved": saved_choice,
+        }))
+        pump(50)
+        if not QMetaObject.invokeMethod(window, "installSaved"):
+            raise SystemExit("installSaved did not run")
+        pump(50)
+        if window.property("savedOffer") is True:
+            raise SystemExit("the saved install stayed on screen")
+        if window.property("savedLine") != "Saved your choices. Nothing was erased.":
+            raise SystemExit(f"the saved install erased something: {window.property('savedLine')}")
+        reused = json.loads(Path(save_path).read_text())
+        if reused.get("user") != "alex" or reused.get("hostname") != "wasd" or reused.get("password") is not True:
+            raise SystemExit(f"reused choices were {reused}")
+        open_again = dict(saved_choice)
+        open_again["password"] = False
+        window.applyLive(json.dumps({
+            "warnings": [],
+            "blocked": False,
+            "disks": [saved_disk, games_disk],
+            "saved": open_again,
+        }))
+        pump(50)
+        raw_lines = window.property("savedLines")
+        if hasattr(raw_lines, "toVariant"):
+            raw_lines = raw_lines.toVariant()
+        lines = "\n".join(str(item) for item in (raw_lines or []))
+        if "No password." not in lines:
+            raise SystemExit(f"a saved install without a password was {lines}")
+        if not QMetaObject.invokeMethod(window, "installSaved"):
+            raise SystemExit("installSaved did not run for no password")
+        pump(50)
+        reused = json.loads(Path(save_path).read_text())
+        if reused.get("password") is not False:
+            raise SystemExit(f"a no-password install stored {reused.get('password')}")
+        if reused.get("device") != "nvme0n1" or reused.get("games", {}).get("mode") != "keep":
+            raise SystemExit(f"reused drive was {reused.get('device')} {reused.get('games')}")
+        if "wifi" in reused or "passphrase" in Path(save_path).read_text() or "nope" in Path(save_path).read_text():
+            raise SystemExit("reused choices kept a secret")
         print(f"saved {save_path}")
         return
 
@@ -1424,6 +1556,20 @@ def open_complete(shot_dir=None):
     if window.property("wifiLead") != "Connect to Home.":
         raise SystemExit(f"wifi lead was {window.property('wifiLead')}")
     grab(shot / "wifi.png")
+    wifi_field = quick.findChild(QQuickItem, "wifiField")
+    wifi_eye = quick.findChild(QQuickItem, "wifiEye")
+    if wifi_field is None or wifi_eye is None:
+        raise SystemExit("the passphrase eye is missing")
+    if window.property("wifiEcho") != "hidden":
+        raise SystemExit(f"passphrase started visible: {window.property('wifiEcho')}")
+    wifi_eye.setProperty("shown", True)
+    pump(50)
+    if window.property("wifiEcho") != "shown":
+        raise SystemExit(f"the eye did not show the passphrase: {window.property('wifiEcho')}")
+    wifi_eye.setProperty("shown", False)
+    pump(50)
+    if window.property("wifiEcho") != "hidden":
+        raise SystemExit("the eye did not hide the passphrase again")
     if not QMetaObject.invokeMethod(window, "cancelWifi"):
         raise SystemExit("cancelWifi did not run")
     pump(50)

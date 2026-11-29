@@ -82,6 +82,7 @@ Window {
             ? "Retry tries again."
             : "Retry tries again. Continue leaves this one out and goes on."
     readonly property string wifiLead: "Connect to " + (wifiName || "the network you chose") + "."
+    readonly property string wifiEcho: wifiField.echoMode === TextInput.Password ? "hidden" : "shown"
     readonly property string wifiWarnTitle: "Continue without connecting?"
     readonly property string wifiWarnBody: "If you are not connected, you will not be able to install the applications you selected during installation."
 
@@ -95,6 +96,51 @@ Window {
     readonly property color buttonInk: "#16181c"
     readonly property color danger: "#ff5c5c"
     readonly property color line: Qt.rgba(1, 1, 1, 0.12)
+
+    component PassEye: Item {
+        id: eye
+        property bool shown: false
+        width: 34
+        height: 34
+
+        Canvas {
+            id: eyeCanvas
+            anchors.fill: parent
+            onPaint: {
+                var ctx = getContext("2d")
+                ctx.reset()
+                ctx.strokeStyle = eye.shown ? "#7aa2ff" : "#a9a59e"
+                ctx.fillStyle = ctx.strokeStyle
+                ctx.lineWidth = 1.6
+                ctx.lineCap = "round"
+                ctx.beginPath()
+                ctx.moveTo(6, 17)
+                ctx.quadraticCurveTo(17, 8, 28, 17)
+                ctx.quadraticCurveTo(17, 26, 6, 17)
+                ctx.closePath()
+                ctx.stroke()
+                ctx.beginPath()
+                ctx.arc(17, 17, 3.2, 0, Math.PI * 2)
+                ctx.fill()
+                if (!eye.shown) {
+                    ctx.beginPath()
+                    ctx.moveTo(8, 24)
+                    ctx.lineTo(26, 10)
+                    ctx.stroke()
+                }
+            }
+            Connections {
+                target: eye
+                function onShownChanged() { eyeCanvas.requestPaint() }
+            }
+        }
+
+        MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: eye.shown = !eye.shown
+        }
+    }
     property var lines: [
         "Setting the desktop.",
         "Installing what you checked.",
@@ -355,6 +401,7 @@ Window {
         }
         wifiDraft = ""
         wifiField.text = ""
+        wifiEye.shown = false
         wifiError = ""
         if (preview || helperPort <= 0) {
             enterWork()
@@ -391,6 +438,7 @@ Window {
         wifiWarn = false
         wifiDraft = ""
         wifiField.text = ""
+        wifiEye.shown = false
         wifiError = ""
         wantWifi = false
         if (preview || helperPort <= 0) {
@@ -677,6 +725,7 @@ Window {
         const secret = netPass
         netPass = ""
         netPassField.text = ""
+        netPassEye.shown = false
         netError = ""
         if (preview || helperPort <= 0) {
             phase = "work"
@@ -714,6 +763,7 @@ Window {
             return
         netPass = ""
         netPassField.text = ""
+        netPassEye.shown = false
         netError = ""
         if (preview || helperPort <= 0) {
             phase = "work"
@@ -1316,18 +1366,27 @@ Window {
 
                 TextInput {
                     id: wifiField
+                    objectName: "wifiField"
                     anchors.fill: parent
                     anchors.leftMargin: 14
-                    anchors.rightMargin: 14
+                    anchors.rightMargin: 46
                     verticalAlignment: TextInput.AlignVCenter
                     color: win.ink
                     font.pixelSize: 18
                     font.family: win.bodyFont
-                    echoMode: TextInput.Password
+                    echoMode: wifiEye.shown ? TextInput.Normal : TextInput.Password
                     selectByMouse: true
                     selectionColor: win.brass
                     selectedTextColor: win.buttonInk
                     onTextEdited: win.wifiDraft = text
+                }
+
+                PassEye {
+                    id: wifiEye
+                    objectName: "wifiEye"
+                    anchors.right: parent.right
+                    anchors.rightMargin: 6
+                    anchors.verticalCenter: parent.verticalCenter
                 }
             }
 
@@ -1606,9 +1665,9 @@ Window {
                                 id: netPassField
                                 anchors.fill: parent
                                 anchors.leftMargin: 14
-                                anchors.rightMargin: 14
+                                anchors.rightMargin: 46
                                 verticalAlignment: TextInput.AlignVCenter
-                                echoMode: TextInput.Password
+                                echoMode: netPassEye.shown ? TextInput.Normal : TextInput.Password
                                 color: win.ink
                                 font.pixelSize: 16
                                 font.family: win.bodyFont
@@ -1619,13 +1678,20 @@ Window {
                                 Text {
                                     anchors.left: parent.left
                                     anchors.verticalCenter: parent.verticalCenter
-                                    visible: parent.text.length === 0 && parent.echoMode === TextInput.Password
+                                    visible: parent.text.length === 0
                                     text: "Passphrase"
                                     color: win.muted
                                     font.family: win.bodyFont
                                     font.pixelSize: 16
                                 }
                                 onTextEdited: win.netPass = text
+                            }
+
+                            PassEye {
+                                id: netPassEye
+                                anchors.right: parent.right
+                                anchors.rightMargin: 6
+                                anchors.verticalCenter: parent.verticalCenter
                             }
                         }
 
