@@ -211,7 +211,7 @@ dnf5 -y install --setopt=install_weak_deps=False \
     qt6-qtdeclarative-devel qt6-qtbase-devel gcc-c++ pkgconf \
     gpgmepp-devel kf6-kwallet-devel openssl-devel curl
 g++ -O2 -std=c++17 -o /usr/bin/wasd-qml /ctx/wasd-qml.cpp \
-    $(pkg-config --cflags --libs Qt6Gui Qt6Qml Qt6Quick)
+    $(pkg-config --cflags --libs Qt6Core Qt6Gui Qt6Qml Qt6Quick)
 # umu refuses to start as root. Minecraft's games folder is mounted in a
 # user namespace whose root is the signed-in account, and this library
 # reports that account's id so umu will start.
@@ -1025,6 +1025,20 @@ elif [[ -e /usr/share/fonts/anton/Anton-Regular.ttf || -e /etc/fonts/conf.d/65-w
     exit 1
 fi
 
+# The installer and the first boot read this. Hardcore can offer Sunshine.
+# Any other channel, including a build with no channel set, is normal.
+if [[ ${WASD_CHANNEL:-} == hardcore ]]; then
+    printf '%s\n' hardcore > /usr/share/wasd/channel
+else
+    printf '%s\n' normal > /usr/share/wasd/channel
+fi
+chmod 644 /usr/share/wasd/channel
+if [[ ${WASD_CHANNEL:-} == hardcore ]]; then
+    grep -qx hardcore /usr/share/wasd/channel
+else
+    grep -qx normal /usr/share/wasd/channel
+fi
+
 # The rechunk reads user.component and puts each name in its own layer,
 # ahead of the package groups. The names stay fixed across builds.
 python3 - << 'PY'
@@ -1098,6 +1112,7 @@ APPS_FILES = (
     "/usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/zz-wasd-wallpaper.js",
     "/usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/zz-wasd-wallpaper-screen.js",
     "/etc/xdg/autostart/wasd-game-power.desktop",
+    "/usr/share/wasd/channel",
 )
 # These stay in the package groups. A new wasd file fails the build until it
 # is added here or to the apps layer.

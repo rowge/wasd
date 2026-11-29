@@ -98,6 +98,23 @@ def ordered(folder, preferred, skip=()):
     return sorted(found, key=lambda name: (rank.get(name, 1000), name.lower()))
 
 
+def wasd_hardcore():
+    """True only for the hardcore image. A check can set WASD_CHANNEL."""
+    channel = os.environ.get("WASD_CHANNEL", "").strip()
+    if channel == "hardcore":
+        return True
+    if channel == "normal":
+        return False
+    path = Path(os.environ.get("WASD_CHANNEL_FILE", "/usr/share/wasd/channel"))
+    try:
+        if path.is_symlink() or not path.is_file():
+            return False
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return False
+    return text.strip() == "hardcore"
+
+
 def file_lists():
     return {
         "icons": ordered(REPO / "wasd-icons", ICON_ORDER, skip={"wasd-logo.png"}),
@@ -194,6 +211,7 @@ def qml_app(save_path, shot_dir, live):
     context = engine.rootContext()
     context.setContextProperty("WasdRepo", str(REPO))
     context.setContextProperty("WasdFilesJson", json.dumps(file_lists()))
+    context.setContextProperty("WasdHardcore", wasd_hardcore())
     context.setContextProperty("WasdBridge", bridge)
     engine.load(QUrl.fromLocalFile(str(HERE / "Main.qml")))
     if not engine.rootObjects():
@@ -724,6 +742,12 @@ def qml_app(save_path, shot_dir, live):
         window.setProperty("page", 2)
         window.setProperty("appsOpen", "general")
         pump(50)
+        hardcore = window.property("hardcore") is True
+        if hardcore != wasd_hardcore():
+            raise SystemExit(f"the channel flag was {window.property('hardcore')}")
+        if window.property("appSummary") != "23 selected":
+            raise SystemExit(f"Sunshine did not start off: {window.property('appSummary')}")
+        apps_selected = "24 selected" if hardcore else "23 selected"
         if quick.findChild(QQuickItem, "selectAllApps") is None:
             raise SystemExit("Select All is missing from Apps")
         if quick.findChild(QQuickItem, "selectNoneApps") is None:
@@ -741,7 +765,7 @@ def qml_app(save_path, shot_dir, live):
         if not QMetaObject.invokeMethod(window, "selectAllApps"):
             raise SystemExit("selectAllApps did not run")
         pump(50)
-        if window.property("appSummary") != "23 selected":
+        if window.property("appSummary") != apps_selected:
             raise SystemExit(f"apps were not all selected: {window.property('appSummary')}")
         if window.property("launcherSummary") != "Spawn, Game Jolt":
             raise SystemExit(f"apps changed the launchers: {window.property('launcherSummary')}")
@@ -761,7 +785,7 @@ def qml_app(save_path, shot_dir, live):
         pump(50)
         if window.property("gameSummary") != "None selected":
             raise SystemExit(f"games were not cleared: {window.property('gameSummary')}")
-        if window.property("appSummary") != "23 selected":
+        if window.property("appSummary") != apps_selected:
             raise SystemExit("clearing games changed the apps")
         if window.property("emulatorSummary") != "RetroArch, Dolphin, PCSX2, RPCS3":
             raise SystemExit("clearing games changed the emulators")
@@ -783,7 +807,7 @@ def qml_app(save_path, shot_dir, live):
         pump(50)
         if window.property("emulatorSummary") != "None selected":
             raise SystemExit(f"emulators were not cleared: {window.property('emulatorSummary')}")
-        if window.property("appSummary") != "23 selected":
+        if window.property("appSummary") != apps_selected:
             raise SystemExit("clearing emulators changed the apps")
         if window.property("gameSummary") != "itch.io, 0 A.D., OpenTTD, SuperTuxKart, Luanti, Battle for Wesnoth, Freeciv":
             raise SystemExit("clearing emulators changed the games")
@@ -904,7 +928,7 @@ def qml_app(save_path, shot_dir, live):
         launcher_summary = window.property("launcherSummary") or ""
         if "Battle.net" not in launcher_summary or "Rockstar Launcher" not in launcher_summary or "Star Citizen" not in launcher_summary:
             raise SystemExit(f"launchers were not all selected: {launcher_summary}")
-        if window.property("appSummary") != "23 selected":
+        if window.property("appSummary") != apps_selected:
             raise SystemExit("selecting launchers changed the apps")
         if window.property("gameSummary") != "itch.io, 0 A.D., OpenTTD, SuperTuxKart, Luanti, Battle for Wesnoth, Freeciv":
             raise SystemExit("selecting launchers changed the games")
@@ -916,7 +940,7 @@ def qml_app(save_path, shot_dir, live):
         pump(50)
         if window.property("launcherSummary") != "None selected":
             raise SystemExit(f"launchers were not cleared: {window.property('launcherSummary')}")
-        if window.property("appSummary") != "23 selected":
+        if window.property("appSummary") != apps_selected:
             raise SystemExit("clearing launchers changed the apps")
         grab(shot / "launchers-none.png")
         window.setProperty("appsOpen", "agents")
@@ -1846,6 +1870,7 @@ def main():
     context = engine.rootContext()
     context.setContextProperty("WasdRepo", str(REPO))
     context.setContextProperty("WasdFilesJson", json.dumps(file_lists()))
+    context.setContextProperty("WasdHardcore", wasd_hardcore())
     context.setContextProperty("WasdBridge", bridge)
     engine.load(QUrl.fromLocalFile(str(HERE / "Main.qml")))
     if not engine.rootObjects():
