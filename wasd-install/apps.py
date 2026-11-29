@@ -37,6 +37,8 @@ BAKED = frozenset({"com.brave.Browser"})
 OBS_ID = "com.obsproject.Studio"
 SUNSHINE_ID = "dev.lizardbyte.app.Sunshine"
 SUNSHINE_UNIT = "app-dev.lizardbyte.app.Sunshine.service"
+OPENDECK_ID = "me.amankhanna.opendeck"
+HARDCORE_IDS = frozenset({SUNSHINE_ID, OPENDECK_ID})
 ACCOUNT_NAME = re.compile(r"^[a-z][a-z0-9-]{0,31}$")
 OBS_PLUGINS = (
     "com.obsproject.Studio.Plugin.OBSVkCapture",
@@ -73,6 +75,7 @@ NAMES = {
     "org.gimp.GIMP": "GIMP",
     "com.bitwarden.desktop": "Bitwarden",
     "dev.lizardbyte.app.Sunshine": "Sunshine",
+    "me.amankhanna.opendeck": "OpenDeck",
     "io.itch.itch": "itch.io",
     "com.play0ad.zeroad": "0 A.D.",
     "org.openttd.OpenTTD": "OpenTTD",
@@ -154,8 +157,8 @@ def download_plan(apps):
 
     Brave stays in the image, so a checked Brave is not downloaded and is
     not uninstalled. OBS Studio brings its three plugins with it. Sunshine
-    is offered on hardcore only. A saved choice from that image is skipped
-    on any other channel.
+    and OpenDeck are offered on hardcore only. A saved choice from that
+    image is skipped on any other channel.
     """
     if not isinstance(apps, list):
         return None
@@ -170,7 +173,7 @@ def download_plan(apps):
         if not valid_id(app_id):
             refused += 1
             continue
-        if app_id == SUNSHINE_ID and channel_name() != "hardcore":
+        if app_id in HARDCORE_IDS and channel_name() != "hardcore":
             continue
         if app_id in BAKED or app_id in seen:
             continue
@@ -259,7 +262,7 @@ def install_ids(ids, runner):
     for app_id in ids:
         if not valid_id(app_id) or app_id in BAKED:
             raise InstallError("That app was refused.")
-    if SUNSHINE_ID in ids and channel_name() != "hardcore":
+    if channel_name() != "hardcore" and any(app_id in HARDCORE_IDS for app_id in ids):
         raise InstallError("That app was refused.")
     result = runner(["install", "-y", "--noninteractive", "--system", "flathub", *ids])
     if getattr(result, "returncode", 1) != 0:
@@ -270,16 +273,20 @@ def install_one(app_id, runner):
     install_ids([app_id], runner)
 
 
-def _sunshine_text(path):
+def _limited_text(path, label):
     if path.is_symlink() or not path.is_file():
-        raise InstallError("Sunshine")
+        raise InstallError(label)
     try:
         data = path.read_bytes()
     except OSError as exc:
-        raise InstallError("Sunshine") from exc
+        raise InstallError(label) from exc
     if not data or len(data) > 65536 or b"\0" in data:
-        raise InstallError("Sunshine")
+        raise InstallError(label)
     return data
+
+
+def _sunshine_text(path):
+    return _limited_text(path, "Sunshine")
 
 
 def _write_exact(dest, data, mode, uid=None, gid=None):
@@ -451,6 +458,55 @@ def sunshine_prepare(uid, runner, share=None, etc_root=None, runtime=None):
         runner,
         Path("/etc") if etc_root is None else etc_root,
         runtime,
+    )
+
+
+def opendeck_rules_path():
+    override = os.environ.get("WASD_OPENDECK_RULES", "")
+    if override:
+        return Path(override)
+    installed = Path("/usr/share/wasd/40-streamdeck.rules")
+    if installed.is_file() and not installed.is_symlink():
+        return installed
+    return Path(__file__).resolve().parent / "40-streamdeck.rules"
+
+
+def opendeck_host_setup(rules_path, runner, etc_root):
+    """Install the Stream Deck permissions after OpenDeck is downloaded.
+
+    The Flatpak does not include them. This does not run OpenDeck's
+    install script.
+    """
+    rules_path = Path(rules_path)
+    etc_root = Path(etc_root)
+    if rules_path.is_symlink() or etc_root.is_symlink():
+        raise InstallError("OpenDeck")
+    rules = _limited_text(rules_path, "OpenDeck")
+    if b'idProduct}=="0060"' not in rules or b'idProduct}=="0080"' not in rules:
+        raise InstallError("OpenDeck")
+    directory = etc_root / "udev/rules.d"
+    if directory.is_symlink():
+        raise InstallError("OpenDeck")
+    directory.mkdir(parents=True, exist_ok=True)
+    if directory.is_symlink() or not directory.is_dir():
+        raise InstallError("OpenDeck")
+    _write_exact(directory / "40-streamdeck.rules", rules, 0o644)
+    commands = [
+        ["udevadm", "control", "--reload-rules"],
+        ["udevadm", "trigger", "--subsystem-match=usb"],
+        ["udevadm", "trigger", "--subsystem-match=hidraw"],
+    ]
+    for command in commands:
+        result = runner(command)
+        if getattr(result, "returncode", 1) != 0:
+            raise InstallError("OpenDeck")
+
+
+def opendeck_prepare(runner, rules_path=None, etc_root=None):
+    opendeck_host_setup(
+        opendeck_rules_path() if rules_path is None else rules_path,
+        runner,
+        Path("/etc") if etc_root is None else etc_root,
     )
 
 
@@ -717,6 +773,12 @@ def install_main():
         except (InstallError, KeyError, ValueError):
             print("Sunshine", file=sys.stderr)
             return 1
+    if OPENDECK_ID in lines:
+        try:
+            opendeck_prepare(_host)
+        except InstallError:
+            print("OpenDeck", file=sys.stderr)
+            return 1
     print("ok")
     return 0
 
@@ -867,12 +929,16 @@ def self_check():
             raise SystemExit(f"{label} is still in General")
     if SUNSHINE_ID in general_ids or "Sunshine" in qml_list("appNames"):
         raise SystemExit("Sunshine is in the shared app list")
+    if OPENDECK_ID in general_ids or "OpenDeck" in qml_list("appNames"):
+        raise SystemExit("OpenDeck is in the shared app list")
     if 'readonly property string sunshineId: "dev.lizardbyte.app.Sunshine"' not in main:
         raise SystemExit("Sunshine is missing from the hardcore list")
-    if "offeredAppNames[i] !== sunshineName" not in main:
-        raise SystemExit("Sunshine starts checked")
-    if "hit.id === sunshineId" not in main:
-        raise SystemExit("search can add Sunshine on the normal image")
+    if 'readonly property string opendeckId: "me.amankhanna.opendeck"' not in main:
+        raise SystemExit("OpenDeck is missing from the hardcore list")
+    if "hardcoreAppNames.indexOf(offeredAppNames[i]) < 0" not in main:
+        raise SystemExit("a hardcore app starts checked")
+    if "hardcoreAppIds.indexOf(hit.id)" not in main:
+        raise SystemExit("search can add a hardcore app on the normal image")
     if "offeredAppNames" not in main or "offeredAppIds" not in main:
         raise SystemExit("the app list ignores the channel")
     if 'const order = ["general", "games", "emulators", "launchers", "agents"]' not in main:
@@ -1096,16 +1162,19 @@ def self_check():
         mixed = [
             {"name": "Discord", "id": "com.discordapp.Discord"},
             {"name": "Sunshine", "id": SUNSHINE_ID},
+            {"name": "OpenDeck", "id": OPENDECK_ID},
         ]
         os.environ["WASD_CHANNEL"] = "normal"
         if download_plan(mixed) != (["com.discordapp.Discord"], 0):
-            raise SystemExit("normal kept Sunshine")
+            raise SystemExit("normal kept a hardcore app")
         if download_plan([{"name": "Sunshine", "id": SUNSHINE_ID}]) != ([], 0):
             raise SystemExit("Sunshine alone was queued on normal")
+        if download_plan([{"name": "OpenDeck", "id": OPENDECK_ID}]) != ([], 0):
+            raise SystemExit("OpenDeck alone was queued on normal")
         os.environ["WASD_CHANNEL"] = "hardcore"
         queued, refused = download_plan(mixed)
-        if queued != ["com.discordapp.Discord", SUNSHINE_ID] or refused != 0:
-            raise SystemExit(f"hardcore dropped Sunshine: {queued}")
+        if queued != ["com.discordapp.Discord", SUNSHINE_ID, OPENDECK_ID] or refused != 0:
+            raise SystemExit(f"hardcore dropped an app: {queued}")
         try:
             install_ids([SUNSHINE_ID], install_runner)
         except InstallError:
@@ -1123,6 +1192,21 @@ def self_check():
         sunshine_calls = [args for args in installed if SUNSHINE_ID in args]
         if len(sunshine_calls) != 1:
             raise SystemExit(f"Sunshine reached flatpak {len(sunshine_calls)} times")
+        os.environ["WASD_CHANNEL"] = "hardcore"
+        install_ids([OPENDECK_ID], install_runner)
+        if installed[-1][-1] != OPENDECK_ID:
+            raise SystemExit(f"OpenDeck was not downloaded: {installed[-1]}")
+        os.environ["WASD_CHANNEL"] = "normal"
+        try:
+            install_ids([OPENDECK_ID], install_runner)
+        except InstallError as exc:
+            if str(exc) != "That app was refused.":
+                raise SystemExit(f"OpenDeck on normal was {exc}") from exc
+        else:
+            raise SystemExit("OpenDeck was installed on normal")
+        opendeck_calls = [args for args in installed if OPENDECK_ID in args]
+        if len(opendeck_calls) != 1:
+            raise SystemExit(f"OpenDeck reached flatpak {len(opendeck_calls)} times")
     finally:
         if previous_channel is None:
             os.environ.pop("WASD_CHANNEL", None)
@@ -1206,6 +1290,46 @@ def self_check():
             tree.unlink()
         elif tree.exists():
             shutil.rmtree(tree)
+    deck_rules = Path(__file__).resolve().parent / "40-streamdeck.rules"
+    deck_text = deck_rules.read_text(encoding="utf-8")
+    if 'idProduct}=="0060"' not in deck_text or 'idProduct}=="0080"' not in deck_text:
+        raise SystemExit("the 15-key deck is missing from the rules")
+    deck_etc = Path("/tmp/wasd-opendeck-etc")
+    if deck_etc.is_symlink():
+        deck_etc.unlink()
+    elif deck_etc.exists():
+        shutil.rmtree(deck_etc)
+    deck_seen = []
+
+    def deck_runner(args):
+        deck_seen.append(list(args))
+        return Result()
+
+    try:
+        opendeck_host_setup(deck_rules, deck_runner, deck_etc)
+    except InstallError as exc:
+        raise SystemExit(f"OpenDeck setup failed: {exc}") from exc
+    copied = deck_etc / "udev/rules.d/40-streamdeck.rules"
+    if copied.read_text(encoding="utf-8") != deck_text:
+        raise SystemExit("the Stream Deck rules were not copied")
+    if deck_seen != [
+        ["udevadm", "control", "--reload-rules"],
+        ["udevadm", "trigger", "--subsystem-match=usb"],
+        ["udevadm", "trigger", "--subsystem-match=hidraw"],
+    ]:
+        raise SystemExit(f"the deck was not made available: {deck_seen}")
+    linked = Path("/tmp/wasd-opendeck-rules")
+    if linked.is_symlink() or linked.exists():
+        linked.unlink()
+    linked.symlink_to(deck_rules)
+    try:
+        opendeck_host_setup(linked, deck_runner, deck_etc)
+    except InstallError:
+        pass
+    else:
+        raise SystemExit("a linked rules file was copied")
+    linked.unlink()
+    shutil.rmtree(deck_etc)
     print("apps self-check ok")
 
 

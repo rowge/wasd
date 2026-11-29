@@ -130,6 +130,10 @@ Window {
     ]
     readonly property string sunshineName: "Sunshine"
     readonly property string sunshineId: "dev.lizardbyte.app.Sunshine"
+    readonly property string opendeckName: "OpenDeck"
+    readonly property string opendeckId: "me.amankhanna.opendeck"
+    readonly property var hardcoreAppNames: [sunshineName, opendeckName]
+    readonly property var hardcoreAppIds: [sunshineId, opendeckId]
     readonly property bool hardcore: {
         try {
             if (typeof WasdHardcore !== "undefined" && WasdHardcore)
@@ -138,8 +142,8 @@ Window {
         }
         return false
     }
-    readonly property var offeredAppNames: hardcore ? appNames.concat([sunshineName]) : appNames
-    readonly property var offeredAppIds: hardcore ? appIds.concat([sunshineId]) : appIds
+    readonly property var offeredAppNames: hardcore ? appNames.concat(hardcoreAppNames) : appNames
+    readonly property var offeredAppIds: hardcore ? appIds.concat(hardcoreAppIds) : appIds
     readonly property var gameNames: [
         "itch.io", "0 A.D.", "OpenTTD", "SuperTuxKart", "Luanti",
         "Battle for Wesnoth", "Freeciv"
@@ -273,7 +277,7 @@ Window {
         bodyFont = pickFont(["Segoe UI", "Liberation Sans", "Noto Sans", "DejaVu Sans"], bodyFont)
         const apps = {}
         for (let i = 0; i < offeredAppNames.length; i++)
-            apps[offeredAppNames[i]] = offeredAppNames[i] !== sunshineName
+            apps[offeredAppNames[i]] = hardcoreAppNames.indexOf(offeredAppNames[i]) < 0
         appOn = apps
         const games = {}
         for (let g = 0; g < gameNames.length; g++)
@@ -1133,7 +1137,7 @@ Window {
             const name = item && item.name
             if (!name)
                 continue
-            if (!hardcore && item.id === sunshineId)
+            if (!hardcore && hardcoreAppIds.indexOf(item.id) >= 0)
                 continue
             if (offeredAppNames.indexOf(name) >= 0)
                 apps.push(name)
@@ -1154,7 +1158,7 @@ Window {
         const kept = []
         for (let i = 0; i < list.length; i++) {
             const item = list[i]
-            if (item && item.id === sunshineId)
+            if (item && hardcoreAppIds.indexOf(item.id) >= 0)
                 continue
             kept.push(item)
         }
@@ -1838,7 +1842,7 @@ Window {
                 continue
             if (gameIds.indexOf(hit.id) >= 0 || emulatorIds.indexOf(hit.id) >= 0)
                 continue
-            if (!hardcore && hit.id === sunshineId)
+            if (!hardcore && hardcoreAppIds.indexOf(hit.id) >= 0)
                 continue
             const curated = offeredAppIds.indexOf(hit.id)
             seen[hit.id] = true

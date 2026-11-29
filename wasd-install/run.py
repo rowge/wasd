@@ -746,8 +746,8 @@ def qml_app(save_path, shot_dir, live):
         if hardcore != wasd_hardcore():
             raise SystemExit(f"the channel flag was {window.property('hardcore')}")
         if window.property("appSummary") != "23 selected":
-            raise SystemExit(f"Sunshine did not start off: {window.property('appSummary')}")
-        apps_selected = "24 selected" if hardcore else "23 selected"
+            raise SystemExit(f"a hardcore app started checked: {window.property('appSummary')}")
+        apps_selected = "25 selected" if hardcore else "23 selected"
         if quick.findChild(QQuickItem, "selectAllApps") is None:
             raise SystemExit("Select All is missing from Apps")
         if quick.findChild(QQuickItem, "selectNoneApps") is None:

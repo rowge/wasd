@@ -158,6 +158,7 @@ install -m 0755 /ctx/wasd-install/network.py /usr/libexec/wasd-connect-wifi
 install -m 0644 /ctx/wasd-install/network.py /usr/libexec/network.py
 install -m 0755 /ctx/wasd-install/apps.py /usr/libexec/wasd-install-apps
 install -m 0644 /ctx/wasd-install/apps.py /usr/libexec/apps.py
+install -m 0644 /ctx/wasd-install/40-streamdeck.rules /usr/share/wasd/40-streamdeck.rules
 install -m 0755 /ctx/wasd-install/lookapply.py /usr/libexec/lookapply.py
 install -m 0755 /ctx/wasd-install/lookapply.py /usr/libexec/wasd-apply-choices
 install -m 0755 /ctx/wasd-install/wallpaper.py /usr/libexec/wasd-apply-wallpaper
@@ -1113,6 +1114,7 @@ APPS_FILES = (
     "/usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/zz-wasd-wallpaper-screen.js",
     "/etc/xdg/autostart/wasd-game-power.desktop",
     "/usr/share/wasd/channel",
+    "/usr/share/wasd/40-streamdeck.rules",
 )
 # These stay in the package groups. A new wasd file fails the build until it
 # is added here or to the apps layer.
