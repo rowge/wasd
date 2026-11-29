@@ -1436,6 +1436,12 @@ def qml_app(save_path, shot_dir, live):
         lines = "\n".join(str(item) for item in (raw_lines or []))
         if "Username: alex" not in lines or "Computer name: wasd" not in lines:
             raise SystemExit(f"saved lines were {lines}")
+        if "The alex home directory will be restored." not in lines:
+            raise SystemExit(f"the home restore was not offered: {lines}")
+        if "The Downloads folder is left out when the games drive does not have room for it." not in lines:
+            raise SystemExit(f"the downloads limit was not offered: {lines}")
+        if "The copy on the games drive is removed after the restore." not in lines:
+            raise SystemExit(f"the home copy was not said to be removed: {lines}")
         if "Password: set after the reboot." not in lines:
             raise SystemExit(f"the saved password setting was hidden: {lines}")
         if "passphrase" in lines or "nope" in lines:
@@ -1451,6 +1457,23 @@ def qml_app(save_path, shot_dir, live):
             raise SystemExit("the password window is still there")
         if not QMetaObject.invokeMethod(window, "declineSaved"):
             raise SystemExit("declineSaved did not run")
+        pump(50)
+        if window.property("homeWarn") is not True or window.property("savedOffer") is not True:
+            raise SystemExit("changing something left without the home warning")
+        warn = quick.findChild(QQuickItem, "homeWarnBody")
+        if warn is None or "The alex home directory on this disk will be wiped" not in (warn.property("text") or ""):
+            actual = None if warn is None else warn.property("text")
+            raise SystemExit(f"the home warning was {actual}")
+        if not QMetaObject.invokeMethod(window, "dismissHomeWarn"):
+            raise SystemExit("dismissHomeWarn did not run")
+        pump(50)
+        if window.property("homeWarn") is True or window.property("savedOffer") is not True:
+            raise SystemExit("going back left the saved choices")
+        if not QMetaObject.invokeMethod(window, "declineSaved"):
+            raise SystemExit("declineSaved did not run again")
+        pump(50)
+        if not QMetaObject.invokeMethod(window, "leaveSaved"):
+            raise SystemExit("leaveSaved did not run")
         pump(50)
         if window.property("savedOffer") is True or int(window.property("page") or 0) != 0:
             raise SystemExit("changing something stayed on the saved choices")
@@ -1473,6 +1496,8 @@ def qml_app(save_path, shot_dir, live):
         reused = json.loads(Path(save_path).read_text())
         if reused.get("user") != "alex" or reused.get("hostname") != "wasd" or reused.get("password") is not True:
             raise SystemExit(f"reused choices were {reused}")
+        if reused.get("restoreHome") is not True:
+            raise SystemExit(f"the saved install did not restore the home: {reused}")
         open_again = dict(saved_choice)
         open_again["password"] = False
         window.applyLive(json.dumps({

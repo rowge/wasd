@@ -54,6 +54,8 @@ Window {
     property string savedLine: ""
     property bool savedOffer: false
     property bool savedInstallOk: false
+    property bool savedRestoreHome: false
+    property bool homeWarn: false
     property var savedChoices: null
     property var savedLines: []
     property bool advancedOpen: false
@@ -1211,6 +1213,8 @@ Window {
     }
 
     function offerSaved(saved) {
+        savedRestoreHome = false
+        homeWarn = false
         if (!saved || typeof saved !== "object")
             return
         const user = String(saved.user || "").trim()
@@ -1262,6 +1266,14 @@ Window {
             lines.push(gamesNote.line)
         if (!gamesNote.ok)
             ok = false
+        const gamesKept = saved.games && saved.games.mode === "keep"
+        const gamesFs = String((saved.games && saved.games.fstype) || "")
+        savedRestoreHome = !!(ok && gamesKept && (gamesFs === "btrfs" || gamesFs === "ext4" || gamesFs === "xfs"))
+        if (savedRestoreHome) {
+            lines.push("The " + user + " home directory will be restored.")
+            lines.push("The Downloads folder is left out when the games drive does not have room for it.")
+            lines.push("The copy on the games drive is removed after the restore.")
+        }
         savedLines = lines
         savedInstallOk = ok
         savedOffer = true
@@ -1269,6 +1281,20 @@ Window {
     }
 
     function declineSaved() {
+        if (savedRestoreHome) {
+            homeWarn = true
+            return
+        }
+        leaveSaved()
+    }
+
+    function dismissHomeWarn() {
+        homeWarn = false
+    }
+
+    function leaveSaved() {
+        homeWarn = false
+        savedRestoreHome = false
         userName = ""
         setPassword = false
         page = 0
@@ -1300,6 +1326,8 @@ Window {
             agents: saved.agents || [],
             launchers: saved.launchers || []
         }
+        if (savedRestoreHome)
+            payload.restoreHome = true
         const games = saved.games
         if (games && games.mode === "split") {
             payload.games = {

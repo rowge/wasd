@@ -120,4 +120,80 @@ Item {
             }
         }
     }
+
+    Rectangle {
+        anchors.fill: parent
+        visible: host.homeWarn
+        color: Qt.rgba(0, 0, 0, 0.62)
+
+        MouseArea {
+            anchors.fill: parent
+        }
+
+        Rectangle {
+            z: 1
+            anchors.centerIn: parent
+            width: Math.min(560, parent.width - 80)
+            height: warnColumn.height + 36
+            radius: 14
+            color: host.card
+            border.width: 1
+            border.color: host.line
+            antialiasing: true
+
+            Column {
+                id: warnColumn
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.margins: 18
+                spacing: 14
+
+                Text {
+                    objectName: "homeWarnBody"
+                    width: parent.width
+                    wrapMode: Text.WordWrap
+                    text: "The " + (host.savedChoices ? host.savedChoices.user : "") + " home directory on this disk will be wiped if you do not restore the previous install. Save anything you want from it manually before reinstalling."
+                    color: host.ink
+                    font.family: host.bodyFont
+                    font.pixelSize: 16
+                }
+
+                Row {
+                    spacing: 22
+
+                    Text {
+                        text: "Go back"
+                        color: host.muted
+                        font.family: host.bodyFont
+                        font.pixelSize: 16
+
+                        MouseArea {
+                            objectName: "homeBackButton"
+                            anchors.fill: parent
+                            anchors.margins: -8
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: host.dismissHomeWarn()
+                        }
+                    }
+
+                    Text {
+                        text: "Continue"
+                        color: host.ink
+                        font.family: host.bodyFont
+                        font.pixelSize: 16
+                        font.bold: true
+
+                        MouseArea {
+                            objectName: "homeLeaveButton"
+                            anchors.fill: parent
+                            anchors.margins: -8
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: host.leaveSaved()
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
