@@ -152,7 +152,7 @@ Window {
         "Hermes Desktop", "OpenClaw", "Perplexity", "T3 Code", "LM Studio", "Ollama"
     ]
     readonly property var launcherNames: [
-        "Battle.net", "Rockstar Launcher", "Epic Games", "GOG Galaxy", "Ubisoft Connect",
+        "Battle.net", "Rockstar Launcher", "Epic Games", "Epic Games (Windows)", "GOG Galaxy", "Ubisoft Connect",
         "Star Citizen", "Minecraft Java", "Minecraft Bedrock",
         "FTB (modded Minecraft)", "PolyMC (modded Minecraft)",
         "MultiMC (modded Minecraft)", "CurseForge (modded Minecraft)",

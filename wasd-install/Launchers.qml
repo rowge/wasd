@@ -47,7 +47,8 @@ Window {
         const rows = [
             ["Battle.net", "battlenet"],
             ["Rockstar Launcher", "rockstar"],
-            ["Epic Games", "epic"],
+            ["Epic Games", "epic-linux"],
+            ["Epic Games (Windows)", "epic"],
             ["GOG Galaxy", "gog"],
             ["Ubisoft Connect", "ubisoft"],
             ["Star Citizen", "starcitizen"],
