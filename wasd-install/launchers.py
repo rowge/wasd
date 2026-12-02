@@ -29,6 +29,7 @@ GAMES_DIRS = (
     "ubisoft",
     "rockstar",
     "epic",
+    "epic-linux",
     "gog",
     "minecraft",
     "minecraft-bedrock",
@@ -105,11 +106,16 @@ class Launcher:
 
 # Display names match WASD Install and WASD Launchers. The setup addresses
 # are the ones published for these launchers. No silent switch is passed.
-# Epic's published installer address. It redirects to the current MSI.
-# The launcher is the Windows one. The Linux preview is a different program.
+# The Windows MSI. It redirects to the current file.
 _EPIC_SETUP = (
     "https://launcher-public-service-prod06.ol.epicgames.com"
     "/launcher/api/installer/download/EpicGamesLauncherInstaller.msi"
+)
+# The Linux preview. Fedora uses this AppImage. It is a different program
+# from the Windows MSI.
+_EPIC_LINUX = (
+    "https://launcher-public-service-prod06.ol.epicgames.com"
+    "/launcher/api/installer/download/EpicGamesLauncher-x86_64.AppImage"
 )
 # The MSI shortcut targets Win32 under Program Files (x86). Some installs
 # now use Win64, and some put that tree under Program Files.
@@ -145,6 +151,17 @@ CATALOG = {
         ("drive_c", "Program Files", "Rockstar Games", "Launcher", "Launcher.exe"),
     ),
     "Epic Games": Launcher(
+        "epic-linux",
+        _EPIC_LINUX,
+        "EpicGamesLauncher-x86_64.AppImage",
+        (),
+        # Fedora uses the AppImage Epic publishes. The click downloads it.
+        # The image does not carry the file. Games stay out of /games/epic.
+        # The preview asks where to install them. A guessed path could hide
+        # files, so this row does not point the program at a folder.
+        native=True,
+    ),
+    "Epic Games (Windows)": Launcher(
         "epic",
         _EPIC_SETUP,
         "EpicGamesLauncherInstaller.msi",
@@ -3416,6 +3433,15 @@ def self_check():
             elif marker == "appimage":
                 if "--no-sandbox" not in argv or launcher.host_link or launcher.mount_games:
                     raise SystemExit(f"{name} would write outside its games folder: {argv}")
+            elif marker == "plain":
+                if (
+                    "--no-sandbox" in argv
+                    or launcher.native_args
+                    or launcher.host_link
+                    or launcher.mount_games
+                    or launcher.games_link
+                ):
+                    raise SystemExit(f"{name} would write outside its games folder: {argv}")
             elif marker == "folder":
                 link = home.joinpath(*launcher.host_link)
                 if (
@@ -3578,6 +3604,7 @@ def self_check():
         check_native("FTB (modded Minecraft)", "ftb", "--no-sandbox")
         check_native("Spawn", "spawn", "appimage")
         check_native("Game Jolt", "gamejolt", "folder")
+        check_native("Epic Games", "epic-linux", "plain")
 
         def java_tar(members):
             import io
@@ -3706,8 +3733,8 @@ def self_check():
             raise SystemExit("nuking Star Citizen deleted the LIVE folder")
         if star_slot.is_symlink() or any(star_slot.iterdir()):
             raise SystemExit("Star Citizen remake put the games link back")
-        epic_prefix = layout(home, "Epic Games", root)
-        epic = CATALOG["Epic Games"]
+        epic_prefix = layout(home, "Epic Games (Windows)", root)
+        epic = CATALOG["Epic Games (Windows)"]
         epic_slot = epic_prefix.joinpath(*epic.games_link)
         epic_games = root / "epic"
         if epic_slot.is_symlink() or not epic_slot.is_dir() or any(epic_slot.iterdir()):
@@ -3718,7 +3745,7 @@ def self_check():
         (epic_prefix / "system.reg").write_text("WINE REGISTRY Version 2\n", encoding="utf-8")
         calls.clear()
         before_fetches = len(fetches)
-        install_launcher(home, "Epic Games", runner, fetch, root)
+        install_launcher(home, "Epic Games (Windows)", runner, fetch, root)
         if fetches[before_fetches:] != [epic.setup_url]:
             raise SystemExit(f"Epic did not use the published setup: {fetches[before_fetches:]}")
         if epic_slot.is_symlink() or not epic_slot.is_dir() or any(epic_slot.iterdir()):
@@ -3764,7 +3791,7 @@ def self_check():
         if not drive.is_symlink() or drive.resolve() != epic_games.resolve():
             raise SystemExit("Epic lost the games drive")
         calls.clear()
-        launch_installed(home, "Epic Games", runner, root)
+        launch_installed(home, "Epic Games (Windows)", runner, root)
         mounted = "\n".join(str(part) for part in calls[-1][0])
         if shlex.quote(str(epic_slot)) not in mounted or str(outside) not in mounted:
             raise SystemExit(f"Epic did not open the launcher outside the mount: {calls[-1][0]}")
@@ -3784,13 +3811,13 @@ def self_check():
         if epic_slot.is_symlink():
             raise SystemExit("Epic games are behind a link")
         calls.clear()
-        launch_installed(home, "Epic Games", runner, root)
+        launch_installed(home, "Epic Games (Windows)", runner, root)
         mounted = "\n".join(str(part) for part in calls[-1][0])
         if shlex.quote(str(side)) not in mounted or not calls[-1][0][-1].endswith(str(held)):
             raise SystemExit(f"Epic mounted over its launcher: {calls[-1][0]}")
         if shlex.quote(str(epic_slot)) in mounted:
             raise SystemExit("Epic mounted the folder that holds its launcher")
-        nuke(home, "Epic Games", root)
+        nuke(home, "Epic Games (Windows)", root)
         if (epic_games / "keep.txt").read_text(encoding="utf-8") != "game\n":
             raise SystemExit("nuking Epic deleted the games folder")
         if epic_slot.is_symlink() or any(epic_slot.iterdir()):
@@ -4288,7 +4315,7 @@ def self_check():
         or gamejolt.setup_name != "gamejoltclient.tar.gz"
     ):
         raise SystemExit("Game Jolt would enter a user namespace")
-    for folder in ("minecraft-bedrock", "minecraft-modded", "multimc", "curseforge", "ftb", "spawn", "gamejolt"):
+    for folder in ("minecraft-bedrock", "minecraft-modded", "multimc", "curseforge", "ftb", "spawn", "gamejolt", "epic-linux"):
         if folder not in GAMES_DIRS:
             raise SystemExit("a new install would not make the Minecraft folders")
         if folder in _READY_DIRS:
@@ -4302,8 +4329,25 @@ def self_check():
         raise SystemExit("Star Citizen would not create the LIVE folder")
     if star.program[-1] != "RSI Launcher.exe":
         raise SystemExit("Star Citizen would not open the RSI Launcher")
-    epic_row = CATALOG["Epic Games"]
-    if epic_row.native or not epic_row.mount_games:
+    linux_epic = CATALOG["Epic Games"]
+    if (
+        not linux_epic.native
+        or linux_epic.native_args
+        or linux_epic.host_link
+        or linux_epic.mount_games
+        or linux_epic.games_link
+        or linux_epic.program
+        or linux_epic.programs
+        or offers_reinstall(linux_epic)
+        or linux_epic.launcher_id != "epic-linux"
+        or linux_epic.setup_url != _EPIC_LINUX
+        or linux_epic.setup_name != "EpicGamesLauncher-x86_64.AppImage"
+    ):
+        raise SystemExit("Epic would enter a user namespace")
+    if "epic-linux" not in GAMES_DIRS or "epic-linux" in _READY_DIRS:
+        raise SystemExit("an older games drive would be refused")
+    epic_row = CATALOG["Epic Games (Windows)"]
+    if epic_row.native or not epic_row.mount_games or epic_row.launcher_id != "epic":
         raise SystemExit("Epic would copy through a link")
     if epic_row.games_link != ("drive_c", "Program Files", "Epic Games"):
         raise SystemExit("Epic would copy through a link")
