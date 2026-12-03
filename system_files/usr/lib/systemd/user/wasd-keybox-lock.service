@@ -1,0 +1,11 @@
+[Unit]
+Description=Drop a stale GnuPG keybox lock
+Before=plasma-kwallet-pam.service
+Before=graphical-session.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/wasd-keybox-lock
+
+[Install]
+WantedBy=graphical-session-pre.target

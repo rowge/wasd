@@ -1,0 +1,176 @@
+#!/usr/bin/env python3
+"""Drop a stale GnuPG keybox lock before the wallet opens.
+
+A no-password install encrypts the wallet to a passphrase-less key. GnuPG
+keeps that key behind pubring.db.lock, and it treats the lock as live
+whenever the recorded process ID exists. After a reboot that ID can belong
+to another program, the key does not load, and nothing can sign in.
+
+A lock held by keyboxd or gpg stays. A lock recorded for another computer
+stays, because that file may still be held there.
+"""
+
+import os
+import socket
+import tempfile
+from pathlib import Path
+
+HOLDERS = {"keyboxd", "gpg", "gpg2"}
+
+
+def gnupg_public():
+    home = os.environ.get("GNUPGHOME")
+    if home:
+        return Path(home) / "public-keys.d"
+    return Path.home() / ".gnupg" / "public-keys.d"
+
+
+def lock_pid(text):
+    lines = text.splitlines()
+    if not lines:
+        return None
+    parts = lines[0].split()
+    if len(parts) != 1 or not parts[0].isdigit():
+        return None
+    return int(parts[0])
+
+
+def lock_host(text):
+    lines = text.splitlines()
+    if len(lines) < 2:
+        return None
+    host = lines[1].strip()
+    return host or None
+
+
+def holder_name(pid):
+    proc = Path("/proc") / str(pid)
+    if not proc.exists():
+        return None
+    exe = ""
+    try:
+        exe = os.readlink(proc / "exe")
+    except OSError:
+        exe = ""
+    if not exe:
+        try:
+            raw = (proc / "cmdline").read_bytes().split(b"\0", 1)[0]
+        except OSError:
+            raw = b""
+        exe = raw.decode("utf-8", "replace")
+    return Path(exe).name
+
+
+def should_remove(name, host, this_host):
+    if host and this_host and host != this_host:
+        return False
+    if name is None:
+        return True
+    if not name:
+        return False
+    return name not in HOLDERS
+
+
+def clear_lock(directory, lookup=holder_name, this_host=None):
+    lock = directory / "pubring.db.lock"
+    try:
+        text = lock.read_text(encoding="utf-8", errors="replace")
+        inode = lock.stat().st_ino
+    except OSError:
+        return False
+    pid = lock_pid(text)
+    if pid is None:
+        return False
+    if this_host is None:
+        this_host = socket.gethostname()
+    name = lookup(pid)
+    if not should_remove(name, lock_host(text), this_host):
+        return False
+    removed = False
+    try:
+        children = list(directory.iterdir())
+    except OSError:
+        children = [lock]
+    for child in children:
+        try:
+            if child.is_symlink() or child.stat().st_ino != inode:
+                continue
+            child.unlink()
+            removed = True
+        except OSError:
+            continue
+    return removed
+
+
+def self_check():
+    if should_remove("keyboxd", "wasd", "wasd"):
+        raise SystemExit("a keyboxd lock would be removed")
+    if should_remove("gpg", "wasd", "wasd"):
+        raise SystemExit("a gpg lock would be removed")
+    if should_remove("gpg2", None, "wasd"):
+        raise SystemExit("a gpg2 lock would be removed")
+    if should_remove("", "wasd", "wasd"):
+        raise SystemExit("an unreadable live lock would be removed")
+    if not should_remove("brave", "wasd", "wasd"):
+        raise SystemExit("a reused process ID would keep the lock")
+    if not should_remove(None, "wasd", "wasd"):
+        raise SystemExit("a dead process would keep the lock")
+    if should_remove("brave", "other", "wasd"):
+        raise SystemExit("another computer's lock would be removed")
+    if should_remove(None, "other", "wasd"):
+        raise SystemExit("another computer's dead lock would be removed")
+    if lock_pid("      4071\nwasd\n") != 4071:
+        raise SystemExit("the lock process ID was not read")
+    if lock_pid("not a pid\n") is not None:
+        raise SystemExit("a broken lock was parsed")
+    previous = os.environ.get("GNUPGHOME")
+    temp = tempfile.mkdtemp(prefix="wasd-keybox-lock-")
+    try:
+        os.environ["GNUPGHOME"] = temp
+        public = gnupg_public()
+        public.mkdir(parents=True)
+        orphan = public / ".#lk-orphan"
+        orphan.write_text("orphan\n", encoding="utf-8")
+        lock = public / "pubring.db.lock"
+        lock.write_text("999999999\nwasd\n", encoding="utf-8")
+        node = public / ".#lk-dead"
+        os.link(lock, node)
+        if not clear_lock(public, lookup=lambda pid: None, this_host="wasd"):
+            raise SystemExit("a dead lock was kept")
+        if lock.exists() or node.exists():
+            raise SystemExit("a dead lock file was left behind")
+        if not orphan.exists():
+            raise SystemExit("an old lock node was removed")
+        lock.write_text(f"{os.getpid()}\nwasd\n", encoding="utf-8")
+        if clear_lock(public, lookup=lambda pid: "keyboxd", this_host="wasd"):
+            raise SystemExit("keyboxd's lock was removed")
+        if not lock.exists():
+            raise SystemExit("keyboxd's lock file was removed")
+        kept = public / "pubring.db.lock"
+        kept.write_text("not-a-lock\n", encoding="utf-8")
+        if clear_lock(public, this_host="wasd"):
+            raise SystemExit("an unreadable lock was removed")
+    finally:
+        if previous is None:
+            os.environ.pop("GNUPGHOME", None)
+        else:
+            os.environ["GNUPGHOME"] = previous
+        import shutil
+
+        shutil.rmtree(temp)
+    print("keybox lock self-check ok")
+
+
+def main():
+    import sys
+
+    if "--self-check" in sys.argv:
+        self_check()
+        return 0
+    if clear_lock(gnupg_public()):
+        print("Removed a stale keybox lock.", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

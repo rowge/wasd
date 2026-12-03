@@ -10,6 +10,11 @@ bash /usr/lib/dracut/modules.d/90wasd-plymouth/module-setup.sh --self-check
 grep -qxF 'kargs = ["sysctl.kernel.kexec_load_disabled=1", "lockdown=integrity", "intel_iommu=on"]' \
     /usr/lib/bootc/kargs.d/10-kexec.toml
 
+# A reused process ID in the keybox lock stops the wallet from opening.
+test -x /usr/libexec/wasd-keybox-lock
+/usr/libexec/wasd-keybox-lock --self-check
+test -L /usr/lib/systemd/user/graphical-session-pre.target.wants/wasd-keybox-lock.service
+
 # KWin starts the program named Xwayland. The package binary allows 256
 # clients. Keep that binary and put the higher cap on the name KWin runs.
 if [[ ! -x /usr/libexec/wasd-xwayland ]]; then
