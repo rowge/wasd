@@ -54,6 +54,8 @@ Window {
     property string savedLine: ""
     property bool savedOffer: false
     property bool savedInstallOk: false
+    property bool savedRestoreHome: false
+    property bool homeWarn: false
     property var savedChoices: null
     property var savedLines: []
     property bool advancedOpen: false
@@ -128,6 +130,22 @@ Window {
         "com.vysp3r.ProtonPlus", "org.gnome.Firmware", "org.videolan.VLC",
         "org.gimp.GIMP", "com.bitwarden.desktop"
     ]
+    readonly property string sunshineName: "Sunshine"
+    readonly property string sunshineId: "dev.lizardbyte.app.Sunshine"
+    readonly property string opendeckName: "OpenDeck"
+    readonly property string opendeckId: "me.amankhanna.opendeck"
+    readonly property var hardcoreAppNames: [sunshineName, opendeckName]
+    readonly property var hardcoreAppIds: [sunshineId, opendeckId]
+    readonly property bool hardcore: {
+        try {
+            if (typeof WasdHardcore !== "undefined" && WasdHardcore)
+                return true
+        } catch (error) {
+        }
+        return false
+    }
+    readonly property var offeredAppNames: hardcore ? appNames.concat(hardcoreAppNames) : appNames
+    readonly property var offeredAppIds: hardcore ? appIds.concat(hardcoreAppIds) : appIds
     readonly property var gameNames: [
         "itch.io", "0 A.D.", "OpenTTD", "SuperTuxKart", "Luanti",
         "Battle for Wesnoth", "Freeciv"
@@ -260,8 +278,8 @@ Window {
         titleFont = pickFont(["Noto Sans", "Liberation Sans", "Segoe UI", "DejaVu Sans"], titleFont)
         bodyFont = pickFont(["Segoe UI", "Liberation Sans", "Noto Sans", "DejaVu Sans"], bodyFont)
         const apps = {}
-        for (let i = 0; i < appNames.length; i++)
-            apps[appNames[i]] = true
+        for (let i = 0; i < offeredAppNames.length; i++)
+            apps[offeredAppNames[i]] = hardcoreAppNames.indexOf(offeredAppNames[i]) < 0
         appOn = apps
         const games = {}
         for (let g = 0; g < gameNames.length; g++)
@@ -1117,10 +1135,13 @@ Window {
         const other = []
         const list = rows || []
         for (let i = 0; i < list.length; i++) {
-            const name = list[i] && list[i].name
+            const item = list[i]
+            const name = item && item.name
             if (!name)
                 continue
-            if (appNames.indexOf(name) >= 0)
+            if (!hardcore && hardcoreAppIds.indexOf(item.id) >= 0)
+                continue
+            if (offeredAppNames.indexOf(name) >= 0)
                 apps.push(name)
             else if (gameNames.indexOf(name) >= 0)
                 games.push(name)
@@ -1130,6 +1151,20 @@ Window {
                 other.push(name)
         }
         return { apps: apps, games: games, emulators: emulators, other: other }
+    }
+
+    function savedApps(rows) {
+        const list = rows || []
+        if (hardcore)
+            return list
+        const kept = []
+        for (let i = 0; i < list.length; i++) {
+            const item = list[i]
+            if (item && hardcoreAppIds.indexOf(item.id) >= 0)
+                continue
+            kept.push(item)
+        }
+        return kept
     }
 
     function knownNames(value, allowed) {
@@ -1178,6 +1213,8 @@ Window {
     }
 
     function offerSaved(saved) {
+        savedRestoreHome = false
+        homeWarn = false
         if (!saved || typeof saved !== "object")
             return
         const user = String(saved.user || "").trim()
@@ -1229,6 +1266,14 @@ Window {
             lines.push(gamesNote.line)
         if (!gamesNote.ok)
             ok = false
+        const gamesKept = saved.games && saved.games.mode === "keep"
+        const gamesFs = String((saved.games && saved.games.fstype) || "")
+        savedRestoreHome = !!(ok && gamesKept && (gamesFs === "btrfs" || gamesFs === "ext4" || gamesFs === "xfs"))
+        if (savedRestoreHome) {
+            lines.push("The " + user + " home directory will be restored.")
+            lines.push("The Downloads folder is left out when the games drive does not have room for it.")
+            lines.push("The copy on the games drive is removed after the restore.")
+        }
         savedLines = lines
         savedInstallOk = ok
         savedOffer = true
@@ -1236,6 +1281,20 @@ Window {
     }
 
     function declineSaved() {
+        if (savedRestoreHome) {
+            homeWarn = true
+            return
+        }
+        leaveSaved()
+    }
+
+    function dismissHomeWarn() {
+        homeWarn = false
+    }
+
+    function leaveSaved() {
+        homeWarn = false
+        savedRestoreHome = false
         userName = ""
         setPassword = false
         page = 0
@@ -1263,10 +1322,12 @@ Window {
             login: saved.login,
             theme: "We10XOS-dark",
             wallpaper: saved.wallpaper,
-            apps: saved.apps || [],
+            apps: savedApps(saved.apps),
             agents: saved.agents || [],
             launchers: saved.launchers || []
         }
+        if (savedRestoreHome)
+            payload.restoreHome = true
         const games = saved.games
         if (games && games.mode === "split") {
             payload.games = {
@@ -1605,15 +1666,15 @@ Window {
 
     function selectAllApps() {
         const copy = Object.assign({}, appOn)
-        for (let i = 0; i < appNames.length; i++)
-            copy[appNames[i]] = true
+        for (let i = 0; i < offeredAppNames.length; i++)
+            copy[offeredAppNames[i]] = true
         appOn = copy
     }
 
     function selectNoneApps() {
         const copy = Object.assign({}, appOn)
-        for (let i = 0; i < appNames.length; i++)
-            copy[appNames[i]] = false
+        for (let i = 0; i < offeredAppNames.length; i++)
+            copy[offeredAppNames[i]] = false
         appOn = copy
         pickedExtras = []
     }
@@ -1766,8 +1827,8 @@ Window {
 
     function appCount() {
         let count = pickedExtras.length
-        for (let i = 0; i < appNames.length; i++) {
-            if (appOn[appNames[i]])
+        for (let i = 0; i < offeredAppNames.length; i++) {
+            if (appOn[offeredAppNames[i]])
                 count = count + 1
         }
         return count
@@ -1791,17 +1852,17 @@ Window {
         const query = appQuery.trim().toLowerCase()
         shownApps.clear()
         if (!query) {
-            for (let i = 0; i < appNames.length; i++)
-                shownApps.append({ name: appNames[i], id: appIds[i], extra: false })
+            for (let i = 0; i < offeredAppNames.length; i++)
+                shownApps.append({ name: offeredAppNames[i], id: offeredAppIds[i], extra: false })
             searchShownIds = ""
             return
         }
         const seen = {}
-        for (let i = 0; i < appNames.length; i++) {
-            if (appNames[i].toLowerCase().indexOf(query) < 0)
+        for (let i = 0; i < offeredAppNames.length; i++) {
+            if (offeredAppNames[i].toLowerCase().indexOf(query) < 0)
                 continue
-            seen[appIds[i]] = true
-            shownApps.append({ name: appNames[i], id: appIds[i], extra: false })
+            seen[offeredAppIds[i]] = true
+            shownApps.append({ name: offeredAppNames[i], id: offeredAppIds[i], extra: false })
         }
         for (let j = 0; j < searchHits.length; j++) {
             const hit = searchHits[j]
@@ -1809,10 +1870,12 @@ Window {
                 continue
             if (gameIds.indexOf(hit.id) >= 0 || emulatorIds.indexOf(hit.id) >= 0)
                 continue
-            const curated = appIds.indexOf(hit.id)
+            if (!hardcore && hardcoreAppIds.indexOf(hit.id) >= 0)
+                continue
+            const curated = offeredAppIds.indexOf(hit.id)
             seen[hit.id] = true
             if (curated >= 0)
-                shownApps.append({ name: appNames[curated], id: appIds[curated], extra: false })
+                shownApps.append({ name: offeredAppNames[curated], id: offeredAppIds[curated], extra: false })
             else
                 shownApps.append({ name: hit.name || hit.id, id: hit.id, extra: true })
         }
@@ -1859,9 +1922,9 @@ Window {
 
     function choicesJson() {
         const apps = []
-        for (let i = 0; i < appNames.length; i++) {
-            if (appOn[appNames[i]])
-                apps.push({ name: appNames[i], id: appIds[i] })
+        for (let i = 0; i < offeredAppNames.length; i++) {
+            if (appOn[offeredAppNames[i]])
+                apps.push({ name: offeredAppNames[i], id: offeredAppIds[i] })
         }
         for (let g = 0; g < gameNames.length; g++) {
             if (gameOn[gameNames[g]])

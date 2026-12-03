@@ -70,6 +70,7 @@ WIPED_LINE = "The disk was erased. The install did not finish."
 NOT_STARTED = "The installer could not be started. Nothing was erased."
 GAMES_FAILED = "WASD was copied. The games partition was not created."
 ACCOUNT_FAILED = "WASD was copied. The account was not set up."
+HOME_LEFT = "The home copy is still on the games drive, in the wasd-home folder."
 APPS_FAILED = "WASD was copied. The installed apps were not copied."
 UPDATES_FAILED = "WASD was copied. Later updates were not pointed at WASD."
 LABELS_FAILED = "WASD was copied. The security labels were not restored."
@@ -106,9 +107,37 @@ WIFI_SECRETS = {
 }
 SYSROOT = Path("/run/wasd-sysroot")
 GAMES_MOUNT = Path("/run/wasd-games")
+OLD_ROOT = Path("/run/wasd-old-root")
 # bootc switch mounts the new disk here, in the live session's /run.
 BOOTC_STORAGE = Path("/run/bootc/storage")
-MOUNT_POINTS = {str(SYSROOT), str(GAMES_MOUNT)}
+MOUNT_POINTS = {str(SYSROOT), str(GAMES_MOUNT), str(OLD_ROOT)}
+HOME_FS = {"btrfs", "ext4", "xfs"}
+HOME_BACKUP = "wasd-home"
+HOME_MARGIN = 64 * 1024 * 1024
+# -a keeps permissions, times, ownership, and symlinks. It does not follow
+# a link, so a games folder linked from home is not copied again. Cache and
+# trash are left out. The downloads folder is left out only when the rest
+# would fit and the whole home would not. SELinux labels are rewritten
+# after the account exists. The copy is removed after a successful restore.
+HOME_RSYNC = [
+    "rsync",
+    "-a",
+    "--one-file-system",
+    "--exclude",
+    ".cache",
+    "--exclude",
+    ".local/share/Trash",
+]
+DOWNLOADS_NOTE_NAME = "Downloads were left out.txt"
+COPY_NOTE_NAME = "Home copy still on the games drive.txt"
+DOWNLOADS_NOTE = (
+    "The downloads folder was left out so the home directory would fit on the games drive.\n"
+    "Those files were not copied.\n"
+)
+COPY_NOTE = (
+    "A copy of the home directory is still on the games drive, in the wasd-home folder.\n"
+    "Delete that folder when you do not need it.\n"
+)
 MOUNT_FS = {"btrfs", "ext4", "xfs", "ntfs3", "exfat"}
 REV_NAME = re.compile(r"^[0-9a-f]{64}$")
 # The deployment directory on the disk names the checksum. A fixed ostree
@@ -234,6 +263,13 @@ def load_choices(payload):
         raise Refuse("The choices could not be read. Nothing was erased.")
     if not isinstance(data.get("password"), bool):
         raise Refuse("The choice file must not contain a password. Nothing was erased.")
+    if "restoreHome" in data and not isinstance(data.get("restoreHome"), bool):
+        raise Refuse("The choices could not be read. Nothing was erased.")
+    if data.get("restoreHome") is True:
+        games = data.get("games")
+        fstype = str(games.get("fstype") or "").lower() if isinstance(games, dict) else ""
+        if not isinstance(games, dict) or games.get("mode") != "keep" or fstype not in HOME_FS:
+            raise Refuse("The home directory can only be kept with the games drive. Nothing was erased.")
     reject_secrets(data)
     checked_wifi(data)
     checked_tcp(data)
@@ -856,6 +892,13 @@ def started_line(exc):
     return text or WIPED_LINE
 
 
+def account_failure_line(exc):
+    """The sentence after the disk copy when the account step fails."""
+    if isinstance(exc, AccountProblem) and HOME_LEFT in str(exc):
+        return f"{ACCOUNT_FAILED} {HOME_LEFT}"
+    return ACCOUNT_FAILED
+
+
 def pre_wipe_message(output):
     line = ""
     for item in (output or "").splitlines():
@@ -1339,6 +1382,8 @@ def run_bootc(argv, status_id, runner, spoken, finish=None, account=None, post=N
             account()
         except Started:
             raise
+        except AccountProblem as exc:
+            raise Started(account_failure_line(exc)) from exc
         except Exception as exc:
             raise Started(ACCOUNT_FAILED) from exc
     if "boot" not in spoken:
@@ -3119,7 +3164,450 @@ def apply_saved_look(deploy, home, user, data):
         account_log(note)
 
 
-def place_account(deploy, jail, data, choices_text, wifi_source):
+def saved_home_dir(mount, user):
+    """The account home on a mounted WASD disk. This does not mount anything."""
+    mount = Path(mount)
+    if (
+        not USER_NAME.fullmatch(user or "")
+        or user == "root"
+        or mount.is_symlink()
+        or not mount.is_dir()
+        or host_root(mount)
+    ):
+        raise Refuse("The home directory from that install is not on this disk. Nothing was erased.")
+    try:
+        deployment_rev(mount)
+    except GamesProblem as exc:
+        raise Refuse("The home directory from that install is not on this disk. Nothing was erased.") from exc
+    home = mount / "ostree" / "deploy" / "default" / "var" / "home" / user
+    if home.is_symlink() or not home.is_dir() or host_root(home):
+        raise Refuse("The home directory from that install is not on this disk. Nothing was erased.")
+    if not home.resolve().is_relative_to(mount.resolve()):
+        raise Refuse("The home directory from that install is not on this disk. Nothing was erased.")
+    return home
+
+
+def home_backup_dir(games_root, user):
+    """Where the home copy sits on a kept games drive. A link is refused."""
+    root = Path(games_root)
+    if (
+        not USER_NAME.fullmatch(user or "")
+        or user == "root"
+        or root.is_symlink()
+        or not root.is_dir()
+        or host_root(root)
+    ):
+        raise Refuse("The home copy on the games drive is not usable. Nothing was erased.")
+    parent = root / HOME_BACKUP
+    dest = parent / user
+    if parent.is_symlink() or dest.is_symlink():
+        raise Refuse("The home copy on the games drive is not usable. Nothing was erased.")
+    if parent.exists() and not parent.is_dir():
+        raise Refuse("The home copy on the games drive is not usable. Nothing was erased.")
+    if dest.exists() and not dest.is_dir():
+        raise Refuse("The home copy on the games drive is not usable. Nothing was erased.")
+    if not dest.is_relative_to(root.resolve()) and not (root / HOME_BACKUP / user) == dest:
+        raise Refuse("The home copy on the games drive is not usable. Nothing was erased.")
+    return dest
+
+
+def home_note_path(games_root, user, kind):
+    """A marker beside the home copy. It is not inside the copied home."""
+    if kind not in {"pending", "downloads"} or not USER_NAME.fullmatch(user or "") or user == "root":
+        raise Refuse("The home copy on the games drive is not usable. Nothing was erased.")
+    root = Path(games_root)
+    path = root / HOME_BACKUP / f".{kind}-{user}"
+    if path.is_symlink() or (path.exists() and not path.is_file()):
+        raise Refuse("The home copy on the games drive is not usable. Nothing was erased.")
+    if not path.is_relative_to(root.resolve()) and path != root / HOME_BACKUP / f".{kind}-{user}":
+        raise Refuse("The home copy on the games drive is not usable. Nothing was erased.")
+    return path
+
+
+def home_note_write(path, root):
+    path = Path(path)
+    root = Path(root).resolve()
+    parent = path.parent
+    if path.is_symlink() or parent.is_symlink() or not parent.resolve().is_relative_to(root):
+        raise Refuse("The home directory could not be copied. Nothing was erased.")
+    parent.mkdir(mode=0o755, exist_ok=True)
+    path.write_text("ok\n", encoding="utf-8")
+    os.chmod(path, 0o644)
+
+
+def home_note_clear(path):
+    path = Path(path)
+    if path.is_symlink():
+        raise OSError("the home note is a link")
+    if path.exists():
+        path.unlink()
+
+
+def home_backup_ready(dest, pending):
+    """A finished copy from an attempt whose restore did not finish."""
+    return (
+        pending.is_file()
+        and not pending.is_symlink()
+        and dest.is_dir()
+        and not dest.is_symlink()
+    )
+
+
+def rsync_exclude(parts):
+    escaped = []
+    for part in parts:
+        if not isinstance(part, str) or part in {"", ".", ".."} or "/" in part or "\x00" in part:
+            raise Refuse("The home directory could not be copied. Nothing was erased.")
+        escaped.append("".join("\\" + ch if ch in "*?[" else ch for ch in part))
+    return "/" + "/".join(escaped)
+
+
+def home_rsync_argv(source, dest, exclude=None, delete=False):
+    source = Path(source)
+    dest = Path(dest)
+    if source.is_symlink() or not source.is_dir() or dest.is_symlink() or not dest.is_dir():
+        raise Refuse("The home directory could not be copied. Nothing was erased.")
+    argv = list(HOME_RSYNC)
+    # --delete applies only to the backup directory. The new home is not trimmed.
+    if delete:
+        argv.extend(["--delete", "--delete-excluded"])
+    if exclude:
+        argv.extend(["--exclude", rsync_exclude(exclude)])
+    argv.extend([f"{source}/", f"{dest}/"])
+    return argv
+
+
+def _home_skipped(parts):
+    return ".cache" in parts or (len(parts) >= 3 and parts[-3:] == (".local", "share", "Trash"))
+
+
+def _xdg_download_parts(source):
+    """The downloads directory named in user-dirs.dirs, relative to home."""
+    path = Path(source) / ".config" / "user-dirs.dirs"
+    if path.is_symlink() or not path.is_file():
+        return None
+    if not path.resolve().is_relative_to(Path(source).resolve()):
+        return None
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    if len(text) > 65536:
+        text = text[:65536]
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        if key.strip() != "XDG_DOWNLOAD_DIR":
+            continue
+        value = value.strip().strip('"').strip("'").rstrip("/")
+        for prefix in ("$HOME/", "${HOME}/"):
+            if value.startswith(prefix):
+                value = value[len(prefix):]
+                break
+        else:
+            return None
+        parts = tuple(value.split("/"))
+        if (
+            not parts
+            or len(value) > 200
+            or any(part in {"", ".", ".."} or "\x00" in part for part in parts)
+        ):
+            return None
+        return parts
+    return None
+
+
+def download_parts(source):
+    """The real downloads directory inside home. A link is left out of the count."""
+    source = Path(source)
+    parts = _xdg_download_parts(source)
+    if parts is None:
+        parts = ("Downloads",)
+    elif not (source.joinpath(*parts).is_dir() and not source.joinpath(*parts).is_symlink()):
+        # The account named a downloads directory that is not a real folder.
+        return None
+    path = source.joinpath(*parts)
+    if path.is_symlink() or not path.is_dir():
+        return None
+    if not path.resolve().is_relative_to(source.resolve()):
+        return None
+    return parts
+
+
+def home_sizes(source, download=None):
+    """Bytes in the home copy, and bytes in the downloads directory.
+
+    Links are not followed. Cache and trash are not counted.
+    """
+    source = Path(source)
+    if download is None:
+        download = download_parts(source)
+    total = 0
+    download_total = 0
+    for dirpath, dirnames, filenames in os.walk(source, followlinks=False):
+        current = Path(dirpath)
+        parts = current.relative_to(source).parts
+        if parts == (".",):
+            parts = ()
+        if _home_skipped(parts):
+            dirnames.clear()
+            continue
+        in_download = download is not None and parts[: len(download)] == download
+        kept = []
+        for name in dirnames:
+            if (current / name).is_symlink() or _home_skipped(parts + (name,)):
+                continue
+            kept.append(name)
+        dirnames[:] = kept
+        for name in filenames:
+            item = current / name
+            if item.is_symlink() or not item.is_file():
+                continue
+            try:
+                size = item.stat().st_size
+            except OSError:
+                continue
+            total += size
+            if in_download:
+                download_total += size
+    return total, download_total
+
+
+def home_bytes(source):
+    total, _downloads = home_sizes(source)
+    return total
+
+
+def home_copy_plan(total, downloads, fits):
+    """all, downloads, or refuse. Downloads are dropped only when that fits."""
+    if isinstance(total, bool) or not isinstance(total, int) or total < 0:
+        return "refuse"
+    if isinstance(downloads, bool) or not isinstance(downloads, int) or downloads < 0:
+        downloads = 0
+    if downloads > total:
+        downloads = total
+    if fits(total):
+        return "all"
+    if downloads > 0 and fits(total - downloads):
+        return "downloads"
+    return "refuse"
+
+
+def home_room(folder, need, credit=0):
+    if isinstance(need, bool) or not isinstance(need, int) or need < 0:
+        return False
+    if isinstance(credit, bool) or not isinstance(credit, int) or credit < 0:
+        return False
+    usage = shutil.disk_usage(folder)
+    return usage.free + credit >= need + HOME_MARGIN
+
+
+def backup_credit(dest):
+    """Space the replacement copy can reuse. The backup is replaced in place."""
+    dest = Path(dest)
+    if dest.is_symlink() or not dest.is_dir():
+        return 0
+    return home_bytes(dest)
+
+
+def copy_home_tree(source, dest, exclude=None, delete=False):
+    """Copy one home directory. The caller mounts the disks and unmounts them."""
+    dest = Path(dest)
+    if dest.is_symlink():
+        raise Refuse("The home directory could not be copied. Nothing was erased.")
+    dest.parent.mkdir(mode=0o755, exist_ok=True)
+    dest.mkdir(mode=0o700, exist_ok=True)
+    argv = home_rsync_argv(source, dest, exclude=exclude, delete=delete)
+    try:
+        result = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    except OSError as exc:
+        raise Refuse("The home directory could not be copied. Nothing was erased.") from exc
+    if result.returncode != 0:
+        raise Refuse("The home directory could not be copied. Nothing was erased.")
+    return argv
+
+
+def remove_contained(path, root):
+    """Delete path. A link is removed. The link target is left alone."""
+    path = Path(path)
+    root = Path(root).resolve()
+    if path.is_symlink() or not path.is_dir() or not path.resolve().is_relative_to(root):
+        raise OSError("the home copy is not on the games drive")
+    dev = path.stat().st_dev
+    for dirpath, dirnames, filenames in os.walk(path, topdown=False, followlinks=False):
+        current = Path(dirpath)
+        try:
+            current_dev = current.stat().st_dev
+        except OSError as exc:
+            raise OSError("the home copy is not on the games drive") from exc
+        if current.is_symlink() or current_dev != dev or not current.resolve().is_relative_to(root):
+            raise OSError("the home copy is not on the games drive")
+        for name in list(filenames) + list(dirnames):
+            item = current / name
+            if item.is_symlink():
+                item.unlink()
+                continue
+            if not item.exists():
+                continue
+            if item.stat().st_dev != dev or not item.resolve().is_relative_to(root):
+                raise OSError("the home copy is not on the games drive")
+            if item.is_dir():
+                item.rmdir()
+            else:
+                item.unlink()
+    if path.exists() and not path.is_symlink():
+        path.rmdir()
+
+
+def remove_home_backup(dest, root):
+    remove_contained(dest, root)
+    parent = dest.parent
+    if parent.name != HOME_BACKUP or parent.is_symlink() or not parent.is_dir():
+        return
+    try:
+        if not any(parent.iterdir()):
+            parent.rmdir()
+    except OSError:
+        return
+
+
+def stash_home(os_device, data, plan):
+    """Copy the old home onto the kept games drive before that disk is erased."""
+    stop_if_checking("copy the home directory")
+    if data.get("restoreHome") is not True:
+        return
+    if plan.get("mode") != "keep" or plan.get("fstype") not in HOME_FS:
+        raise Refuse("The home directory can only be kept with the games drive. Nothing was erased.")
+    user = data.get("user") or ""
+    fresh_mount(OLD_ROOT)
+    fresh_mount(GAMES_MOUNT)
+    mounted_old = False
+    mounted_games = False
+    try:
+        run_disk(["mount", "-t", plan["fstype"], f"UUID={plan['uuid']}", str(GAMES_MOUNT)])
+        mounted_games = True
+        dest = home_backup_dir(GAMES_MOUNT, user)
+        pending = home_note_path(GAMES_MOUNT, user, "pending")
+        # The disk may already have been erased. Do not replace that copy
+        # with a home from the unfinished install.
+        if home_backup_ready(dest, pending):
+            return
+        root_name = only_root(typed_rows(os_device, read_table(os_device)))
+        run_disk(["mount", "-o", "ro", "-t", "btrfs", f"/dev/{root_name}", str(OLD_ROOT)])
+        mounted_old = True
+        source = saved_home_dir(OLD_ROOT, user)
+        download = download_parts(source)
+        total, downloads = home_sizes(source, download)
+        choice = home_copy_plan(
+            total,
+            downloads,
+            lambda need: home_room(GAMES_MOUNT, need, backup_credit(dest)),
+        )
+        if choice == "refuse":
+            if downloads > 0:
+                raise Refuse(
+                    "The games drive does not have room for the home directory, "
+                    "even without the downloads folder. Nothing was erased."
+                )
+            raise Refuse("The games drive does not have room for the home directory. Nothing was erased.")
+        copy_home_tree(
+            source,
+            dest,
+            exclude=download if choice == "downloads" else None,
+            delete=True,
+        )
+        downloads_note = home_note_path(GAMES_MOUNT, user, "downloads")
+        if choice == "downloads":
+            home_note_write(downloads_note, GAMES_MOUNT)
+        else:
+            home_note_clear(downloads_note)
+        home_note_write(pending, GAMES_MOUNT)
+    except Refuse:
+        raise
+    except (GamesProblem, AccountProblem, OSError) as exc:
+        raise Refuse("The home directory could not be copied. Nothing was erased.") from exc
+    finally:
+        if mounted_games:
+            quiet_umount(GAMES_MOUNT)
+        if mounted_old:
+            quiet_umount(OLD_ROOT)
+
+
+def restore_home(plan, home, jail, user):
+    """Put the copied home back, then remove the copy so it does not stay on the games drive."""
+    stop_if_checking("restore the home directory")
+    if plan is None:
+        plan = {}
+    if plan.get("mode") != "keep" or plan.get("fstype") not in HOME_FS:
+        raise AccountProblem("the home directory was not restored")
+    home = Path(home)
+    jail_path = Path(jail).resolve()
+    if home.is_symlink() or not home.is_dir() or not home.resolve().is_relative_to(jail_path):
+        raise AccountProblem("the home directory was not restored")
+    fresh_mount(GAMES_MOUNT)
+    mounted = False
+    try:
+        run_disk(["mount", "-t", plan["fstype"], f"UUID={plan['uuid']}", str(GAMES_MOUNT)])
+        mounted = True
+        source = home_backup_dir(GAMES_MOUNT, user)
+        if not source.is_dir():
+            raise AccountProblem("the home directory was not restored")
+        downloads_note = home_note_path(GAMES_MOUNT, user, "downloads")
+        pending = home_note_path(GAMES_MOUNT, user, "pending")
+        left_out = downloads_note.is_file() and not downloads_note.is_symlink()
+        try:
+            result = subprocess.run(
+                home_rsync_argv(source, home),
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+            )
+        except OSError as exc:
+            raise AccountProblem(f"the home directory was not restored. {HOME_LEFT}") from exc
+        if result.returncode != 0:
+            raise AccountProblem(f"the home directory was not restored. {HOME_LEFT}")
+        removed = True
+        try:
+            remove_contained(source, GAMES_MOUNT)
+        except OSError as exc:
+            removed = False
+            account_log(str(exc))
+        for note in (pending, downloads_note):
+            try:
+                home_note_clear(note)
+            except OSError as exc:
+                account_log(str(exc))
+        if removed:
+            parent = source.parent
+            try:
+                if (
+                    parent.name == HOME_BACKUP
+                    and parent.is_dir()
+                    and not parent.is_symlink()
+                    and not any(parent.iterdir())
+                ):
+                    parent.rmdir()
+            except OSError as exc:
+                account_log(str(exc))
+        plan["homeDownloadsLeftOut"] = left_out
+        plan["homeCopyLeft"] = not removed
+    finally:
+        if mounted:
+            quiet_umount(GAMES_MOUNT)
+
+
+def write_home_notice(home, jail, name, text):
+    """A short file on the desktop. A failure here does not undo the restore."""
+    try:
+        desk = ensure_dir(home, jail, ("Desktop",))
+        write_exact(desk / name, text, 0o644, jail)
+    except (AccountProblem, OSError) as exc:
+        account_log(str(exc))
+
+
+def place_account(deploy, jail, data, choices_text, wifi_source, plan=None):
     """Write the account files. The user is already listed in the deployment."""
     if host_root(deploy) or host_root(jail):
         raise AccountProblem("the new system is not mounted")
@@ -3131,6 +3619,16 @@ def place_account(deploy, jail, data, choices_text, wifi_source):
     home, created = make_home(home_inside(deploy, jail, record["home"], user), jail)
     if created:
         copy_skel(deploy, jail, home)
+    if data.get("restoreHome") is True:
+        if not isinstance(plan, dict):
+            plan = {}
+        restore_home(plan, home, jail, user)
+        if plan.get("homeDownloadsLeftOut"):
+            account_log("The downloads folder was left out so the home directory would fit.")
+            write_home_notice(home, jail, DOWNLOADS_NOTE_NAME, DOWNLOADS_NOTE)
+        if plan.get("homeCopyLeft"):
+            account_log(HOME_LEFT)
+            write_home_notice(home, jail, COPY_NOTE_NAME, COPY_NOTE)
     write_hostname(deploy, jail, data.get("hostname") or "")
     write_choices(deploy, jail, choices_text)
     write_autologin(deploy, jail, user)
@@ -3152,7 +3650,7 @@ def ensure_user(deploy, jail, user):
     return record
 
 
-def write_account(os_device, data, choices_text, wifi_source=None):
+def write_account(os_device, data, choices_text, wifi_source=None, plan=None):
     stop_if_checking("write the account")
     if not DEVICE_NAME.fullmatch(os_device or ""):
         raise AccountProblem("the disk name is not a whole disk")
@@ -3177,7 +3675,7 @@ def write_account(os_device, data, choices_text, wifi_source=None):
         ensure_tree_links(deploy, SYSROOT)
         link_shared_var(deploy, SYSROOT)
         ensure_user(deploy, SYSROOT, user)
-        place_account(deploy, SYSROOT, data, choices_text, wifi_source)
+        place_account(deploy, SYSROOT, data, choices_text, wifi_source, plan)
         finished = True
     finally:
         ok = quiet_umount(SYSROOT) if mounted else True
@@ -3185,10 +3683,10 @@ def write_account(os_device, data, choices_text, wifi_source=None):
             raise AccountProblem("the new system stayed mounted")
 
 
-def prepare_account(os_device, data, choices_text):
+def prepare_account(os_device, data, choices_text, plan=None):
     stop_if_checking("prepare the account")
     try:
-        write_account(os_device, data, choices_text)
+        write_account(os_device, data, choices_text, plan=plan)
     except AccountProblem as exc:
         account_log(str(exc))
         raise
@@ -5985,7 +6483,180 @@ user --name=bazzite --password=bazzite --plaintext --groups=wheel
         raise SystemExit("the image does not install the boot title module the installer imports")
     if "test -s /usr/libexec/boottitle.py" not in installed:
         raise SystemExit("the image build does not check for the boot title module")
+    check_home_copy()
     print("erase self-check ok")
+
+
+def check_home_copy():
+    """The home copy keeps a file, a mode, and a link, and it skips the cache."""
+    rev = "ab" * 32
+    with tempfile.TemporaryDirectory(prefix="wasd-home-check-") as tmp:
+        root = Path(tmp)
+        deploy = root / "ostree" / "deploy" / "default" / "deploy" / f"{rev}.0"
+        deploy.mkdir(parents=True)
+        home = root / "ostree" / "deploy" / "default" / "var" / "home" / "alex"
+        home.mkdir(parents=True)
+        note = home / "note"
+        note.write_text("hello")
+        os.chmod(note, 0o600)
+        (home / "games").symlink_to("/games/SteamLibrary")
+        cache = home / ".cache"
+        cache.mkdir()
+        (cache / "junk").write_text("nope")
+        found = saved_home_dir(root, "alex")
+        if found != home:
+            raise SystemExit(f"the old home was {found}")
+        games = root / "games"
+        games.mkdir()
+        (games / "wasd-home").symlink_to("/tmp")
+        try:
+            home_backup_dir(games, "alex")
+        except Refuse:
+            pass
+        else:
+            raise SystemExit("a linked home copy was accepted")
+        (games / "wasd-home").unlink()
+        dest = games / "wasd-home" / "alex"
+        copy_home_tree(found, dest)
+        if (dest / "note").read_text() != "hello":
+            raise SystemExit("the home note was not copied")
+        if (dest / "note").stat().st_mode & 0o777 != 0o600:
+            raise SystemExit("the home note lost its mode")
+        if not (dest / "games").is_symlink() or os.readlink(dest / "games") != "/games/SteamLibrary":
+            raise SystemExit("the games link was copied as files")
+        if (dest / ".cache").exists():
+            raise SystemExit("the home cache was copied")
+        if home_bytes(home) != len("hello"):
+            raise SystemExit(f"the home size counted the cache: {home_bytes(home)}")
+        downloads = home / "Downloads"
+        downloads.mkdir()
+        (downloads / "big").write_text("x" * 40)
+        (home / ".config").mkdir()
+        dirs_text = 'XDG_DOWNLOAD_DIR="$HOME/Incoming"\n'
+        (home / ".config" / "user-dirs.dirs").write_text(dirs_text)
+        incoming = home / "Incoming"
+        incoming.mkdir()
+        (incoming / "save").write_text("y" * 25)
+        if download_parts(home) != ("Incoming",):
+            raise SystemExit(f"the downloads directory was {download_parts(home)}")
+        total, download_bytes = home_sizes(home)
+        if download_bytes != 25 or total != len("hello") + 40 + 25 + len(dirs_text):
+            raise SystemExit(f"the home sizes were {total} {download_bytes}")
+        (home / ".config" / "user-dirs.dirs").unlink()
+        if download_parts(home) != ("Downloads",):
+            raise SystemExit(f"the default downloads directory was {download_parts(home)}")
+        (downloads / "big").unlink()
+        downloads.rmdir()
+        linked_downloads = home / "Downloads"
+        linked_downloads.symlink_to("/tmp")
+        if download_parts(home) is not None:
+            raise SystemExit("a linked downloads directory was counted")
+        linked_downloads.unlink()
+        linked = root / "linked-home"
+        linked.symlink_to(home)
+        try:
+            saved_home_dir(root, "missing")
+        except Refuse:
+            pass
+        else:
+            raise SystemExit("a missing home was accepted")
+        bad = root / "bad"
+        bad.mkdir()
+        (bad / "ostree" / "deploy" / "default" / "deploy" / f"{rev}.0").mkdir(parents=True)
+        (bad / "ostree" / "deploy" / "default" / "var" / "home").mkdir(parents=True)
+        (bad / "ostree" / "deploy" / "default" / "var" / "home" / "alex").symlink_to("/tmp")
+        try:
+            saved_home_dir(bad, "alex")
+        except Refuse:
+            pass
+        else:
+            raise SystemExit("a linked home was accepted")
+    with tempfile.TemporaryDirectory(prefix="wasd-home-drop-") as tmp:
+        root = Path(tmp)
+        source = root / "src"
+        source.mkdir()
+        (source / "note").write_text("keep")
+        (source / "Downloads").mkdir()
+        (source / "Downloads" / "big").write_text("drop-me")
+        dest = root / "wasd-home" / "alex"
+        (dest.parent).mkdir()
+        dest.mkdir()
+        (dest / "stale").write_text("old")
+        (dest / "Downloads").mkdir()
+        (dest / "Downloads" / "old").write_text("old-download")
+        copy_home_tree(source, dest, exclude=("Downloads",), delete=True)
+        if (dest / "note").read_text() != "keep" or (dest / "Downloads").exists() or (dest / "stale").exists():
+            raise SystemExit("the downloads folder or a stale file stayed in the copy")
+        if not (source / "Downloads" / "big").is_file():
+            raise SystemExit("the downloads folder was removed from the home")
+        outside = root / "outside"
+        outside.mkdir()
+        (outside / "safe").write_text("safe")
+        (dest / "gone").symlink_to(outside)
+        (dest / "file-link").symlink_to(outside / "safe")
+        remove_home_backup(dest, root)
+        if dest.exists() or not (outside / "safe").is_file() or (outside / "safe").read_text() != "safe":
+            raise SystemExit("removing the home copy followed a link")
+        if (root / "wasd-home").exists():
+            raise SystemExit("the empty home copy folder stayed")
+        notice_home = root / "jail" / "home"
+        notice_home.mkdir(parents=True)
+        write_home_notice(notice_home, root / "jail", DOWNLOADS_NOTE_NAME, DOWNLOADS_NOTE)
+        written = notice_home / "Desktop" / DOWNLOADS_NOTE_NAME
+        if not written.is_file() or written.read_text(encoding="utf-8") != DOWNLOADS_NOTE:
+            raise SystemExit("the downloads note was not written")
+        free = shutil.disk_usage(root).free
+        if home_room(root, free) or not home_room(root, free, HOME_MARGIN):
+            raise SystemExit("the room check ignored the margin or the old copy")
+        if home_room(root, free, HOME_MARGIN - 1):
+            raise SystemExit("the room check treated a short credit as enough")
+    if home_copy_plan(100, 80, lambda need: need <= 100) != "all":
+        raise SystemExit("a home that fits was split")
+    if home_copy_plan(100, 80, lambda need: need <= 50) != "downloads":
+        raise SystemExit("a home that fits without downloads was refused")
+    if home_copy_plan(100, 80, lambda need: False) != "refuse":
+        raise SystemExit("a home that does not fit was accepted")
+    if home_copy_plan(100, 0, lambda need: need <= 50) != "refuse":
+        raise SystemExit("a home without downloads was trimmed")
+    ready_root = Path("/tmp")
+    if home_backup_ready(ready_root, ready_root / "missing-wasd-note"):
+        raise SystemExit("a missing home copy was kept")
+    failure = account_failure_line(AccountProblem(f"the home directory was not restored. {HOME_LEFT}"))
+    if failure != f"{ACCOUNT_FAILED} {HOME_LEFT}" or len(failure) > 160:
+        raise SystemExit(f"a home restore failure hid the copy: {failure}")
+    if account_failure_line(AccountProblem("the account was not created")) != ACCOUNT_FAILED:
+        raise SystemExit("an account failure changed its sentence")
+    if account_failure_line(OSError("no")) != ACCOUNT_FAILED:
+        raise SystemExit("an account OSError changed its sentence")
+    kept = {
+        "user": "alex",
+        "hostname": "wasd",
+        "password": False,
+        "device": "nvme0n1",
+        "disk": "Samsung",
+        "avatar": "",
+        "restoreHome": True,
+        "games": {"mode": "keep", "fstype": "btrfs", "device": "nvme1n1", "disk": "Games", "part": "nvme1n1p1", "uuid": "abcdefab-1234-1234-1234-123456789abc", "confirmed": True},
+    }
+    loaded, _text = load_choices(json.dumps(kept))
+    if loaded.get("restoreHome") is not True:
+        raise SystemExit("a home restore was dropped")
+    split = dict(kept)
+    split["games"] = {"mode": "split", "osGb": 128, "gamesGb": 32}
+    try:
+        load_choices(json.dumps(split))
+    except Refuse:
+        pass
+    else:
+        raise SystemExit("a split drive offered to restore the home")
+    windows = dict(kept)
+    windows["games"] = dict(kept["games"], fstype="ntfs")
+    try:
+        load_choices(json.dumps(windows))
+    except Refuse:
+        pass
+    else:
+        raise SystemExit("a Windows games drive offered to restore the home")
 
 
 def install_kickstart_path():
@@ -6028,10 +6699,11 @@ def install(payload, defaults_path, status_id):
         source = image_ref(read_defaults(defaults_path))
         plan = games_plan(data, data["device"])
         argv = bootc_argv(data["device"], plan, source)
+        stash_home(data["device"], data, plan)
 
         def account():
             announce_stage(status_id, "account", spoken)
-            prepare_account(data["device"], data, text)
+            prepare_account(data["device"], data, text, plan)
 
         def post():
             finish_post(data["device"], source)

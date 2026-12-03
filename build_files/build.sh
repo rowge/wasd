@@ -5,6 +5,16 @@ set -ouex pipefail
 cp -avf /ctx/system_files/. /
 bash /usr/lib/dracut/modules.d/90wasd-plymouth/module-setup.sh --self-check
 
+# Fortnite's anti-cheat requires these on the kernel command line.
+# bootc applies kargs.d on install and on a later image update.
+grep -qxF 'kargs = ["sysctl.kernel.kexec_load_disabled=1", "lockdown=integrity", "intel_iommu=on"]' \
+    /usr/lib/bootc/kargs.d/10-kexec.toml
+
+# A reused process ID in the keybox lock stops the wallet from opening.
+test -x /usr/libexec/wasd-keybox-lock
+/usr/libexec/wasd-keybox-lock --self-check
+test -L /usr/lib/systemd/user/graphical-session-pre.target.wants/wasd-keybox-lock.service
+
 # KWin starts the program named Xwayland. The package binary allows 256
 # clients. Keep that binary and put the higher cap on the name KWin runs.
 if [[ ! -x /usr/libexec/wasd-xwayland ]]; then
@@ -158,6 +168,7 @@ install -m 0755 /ctx/wasd-install/network.py /usr/libexec/wasd-connect-wifi
 install -m 0644 /ctx/wasd-install/network.py /usr/libexec/network.py
 install -m 0755 /ctx/wasd-install/apps.py /usr/libexec/wasd-install-apps
 install -m 0644 /ctx/wasd-install/apps.py /usr/libexec/apps.py
+install -m 0644 /ctx/wasd-install/40-streamdeck.rules /usr/share/wasd/40-streamdeck.rules
 install -m 0755 /ctx/wasd-install/lookapply.py /usr/libexec/lookapply.py
 install -m 0755 /ctx/wasd-install/lookapply.py /usr/libexec/wasd-apply-choices
 install -m 0755 /ctx/wasd-install/wallpaper.py /usr/libexec/wasd-apply-wallpaper
@@ -211,7 +222,7 @@ dnf5 -y install --setopt=install_weak_deps=False \
     qt6-qtdeclarative-devel qt6-qtbase-devel gcc-c++ pkgconf \
     gpgmepp-devel kf6-kwallet-devel openssl-devel curl
 g++ -O2 -std=c++17 -o /usr/bin/wasd-qml /ctx/wasd-qml.cpp \
-    $(pkg-config --cflags --libs Qt6Gui Qt6Qml Qt6Quick)
+    $(pkg-config --cflags --libs Qt6Core Qt6Gui Qt6Qml Qt6Quick)
 # umu refuses to start as root. Minecraft's games folder is mounted in a
 # user namespace whose root is the signed-in account, and this library
 # reports that account's id so umu will start.
@@ -1025,6 +1036,20 @@ elif [[ -e /usr/share/fonts/anton/Anton-Regular.ttf || -e /etc/fonts/conf.d/65-w
     exit 1
 fi
 
+# The installer and the first boot read this. Hardcore can offer Sunshine.
+# Any other channel, including a build with no channel set, is normal.
+if [[ ${WASD_CHANNEL:-} == hardcore ]]; then
+    printf '%s\n' hardcore > /usr/share/wasd/channel
+else
+    printf '%s\n' normal > /usr/share/wasd/channel
+fi
+chmod 644 /usr/share/wasd/channel
+if [[ ${WASD_CHANNEL:-} == hardcore ]]; then
+    grep -qx hardcore /usr/share/wasd/channel
+else
+    grep -qx normal /usr/share/wasd/channel
+fi
+
 # The rechunk reads user.component and puts each name in its own layer,
 # ahead of the package groups. The names stay fixed across builds.
 python3 - << 'PY'
@@ -1098,6 +1123,8 @@ APPS_FILES = (
     "/usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/zz-wasd-wallpaper.js",
     "/usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/zz-wasd-wallpaper-screen.js",
     "/etc/xdg/autostart/wasd-game-power.desktop",
+    "/usr/share/wasd/channel",
+    "/usr/share/wasd/40-streamdeck.rules",
 )
 # These stay in the package groups. A new wasd file fails the build until it
 # is added here or to the apps layer.
@@ -1123,6 +1150,10 @@ CLEAR_FILES = (
     "/usr/lib/systemd/system/multi-user.target.wants/wasd-boot-title.service",
     "/usr/lib/systemd/system/ostree-finalize-staged.service.wants/wasd-boot-title-finalize.service",
     "/usr/lib/systemd/system/boot.automount.d/wasd-idle.conf",
+    # Drops a stale keybox lock before the wallet opens. The wants entry is a symlink.
+    "/usr/libexec/wasd-keybox-lock",
+    "/usr/lib/systemd/user/wasd-keybox-lock.service",
+    "/usr/lib/systemd/user/graphical-session-pre.target.wants/wasd-keybox-lock.service",
     "/usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/zz-wasd-menu.js",
     "/usr/share/applications/wasd-starship.desktop",
     "/usr/share/applications/wasd-kitten-cannon.desktop",
@@ -1161,6 +1192,8 @@ OWNED_GLOBS = (
     "/usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/zz-wasd-*.js",
     "/usr/lib/systemd/system/wasd-*.service",
     "/usr/lib/systemd/system/*.wants/wasd-*",
+    "/usr/lib/systemd/user/wasd-*.service",
+    "/usr/lib/systemd/user/*.wants/wasd-*",
     "/etc/xdg/autostart/wasd-*",
     "/usr/lib/modules/*/initramfs.img",
     "/usr/lib/modules/*/vmlinuz",
