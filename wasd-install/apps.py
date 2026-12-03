@@ -38,7 +38,6 @@ OBS_ID = "com.obsproject.Studio"
 SUNSHINE_ID = "dev.lizardbyte.app.Sunshine"
 SUNSHINE_UNIT = "app-dev.lizardbyte.app.Sunshine.service"
 OPENDECK_ID = "me.amankhanna.opendeck"
-HARDCORE_IDS = frozenset({SUNSHINE_ID, OPENDECK_ID})
 ACCOUNT_NAME = re.compile(r"^[a-z][a-z0-9-]{0,31}$")
 OBS_PLUGINS = (
     "com.obsproject.Studio.Plugin.OBSVkCapture",
@@ -157,8 +156,7 @@ def download_plan(apps):
 
     Brave stays in the image, so a checked Brave is not downloaded and is
     not uninstalled. OBS Studio brings its three plugins with it. Sunshine
-    and OpenDeck are offered on hardcore only. A saved choice from that
-    image is skipped on any other channel.
+    and OpenDeck start unchecked and install when a person checks them.
     """
     if not isinstance(apps, list):
         return None
@@ -172,8 +170,6 @@ def download_plan(apps):
         app_id = item.get("id")
         if not valid_id(app_id):
             refused += 1
-            continue
-        if app_id in HARDCORE_IDS and channel_name() != "hardcore":
             continue
         if app_id in BAKED or app_id in seen:
             continue
@@ -262,8 +258,6 @@ def install_ids(ids, runner):
     for app_id in ids:
         if not valid_id(app_id) or app_id in BAKED:
             raise InstallError("That app was refused.")
-    if channel_name() != "hardcore" and any(app_id in HARDCORE_IDS for app_id in ids):
-        raise InstallError("That app was refused.")
     result = runner(["install", "-y", "--noninteractive", "--system", "flathub", *ids])
     if getattr(result, "returncode", 1) != 0:
         raise InstallError(app_label(ids[0]))
@@ -937,8 +931,8 @@ def self_check():
         raise SystemExit("OpenDeck is missing from the hardcore list")
     if "hardcoreAppNames.indexOf(offeredAppNames[i]) < 0" not in main:
         raise SystemExit("a hardcore app starts checked")
-    if "hardcoreAppIds.indexOf(hit.id)" not in main:
-        raise SystemExit("search can add a hardcore app on the normal image")
+    if "appNames.concat(hardcoreAppNames)" not in main or "appIds.concat(hardcoreAppIds)" not in main:
+        raise SystemExit("Sunshine and OpenDeck are missing from the normal image")
     if "offeredAppNames" not in main or "offeredAppIds" not in main:
         raise SystemExit("the app list ignores the channel")
     if 'const order = ["general", "games", "emulators", "launchers", "agents"]' not in main:
@@ -1164,49 +1158,27 @@ def self_check():
             {"name": "Sunshine", "id": SUNSHINE_ID},
             {"name": "OpenDeck", "id": OPENDECK_ID},
         ]
-        os.environ["WASD_CHANNEL"] = "normal"
-        if download_plan(mixed) != (["com.discordapp.Discord"], 0):
-            raise SystemExit("normal kept a hardcore app")
-        if download_plan([{"name": "Sunshine", "id": SUNSHINE_ID}]) != ([], 0):
-            raise SystemExit("Sunshine alone was queued on normal")
-        if download_plan([{"name": "OpenDeck", "id": OPENDECK_ID}]) != ([], 0):
-            raise SystemExit("OpenDeck alone was queued on normal")
-        os.environ["WASD_CHANNEL"] = "hardcore"
-        queued, refused = download_plan(mixed)
-        if queued != ["com.discordapp.Discord", SUNSHINE_ID, OPENDECK_ID] or refused != 0:
-            raise SystemExit(f"hardcore dropped an app: {queued}")
-        try:
+        for channel in ("normal", "hardcore"):
+            os.environ["WASD_CHANNEL"] = channel
+            queued, refused = download_plan(mixed)
+            if queued != ["com.discordapp.Discord", SUNSHINE_ID, OPENDECK_ID] or refused != 0:
+                raise SystemExit(f"{channel} dropped an app: {queued}")
+            if download_plan([{"name": "Sunshine", "id": SUNSHINE_ID}]) != ([SUNSHINE_ID], 0):
+                raise SystemExit(f"Sunshine was not queued on {channel}")
+            if download_plan([{"name": "OpenDeck", "id": OPENDECK_ID}]) != ([OPENDECK_ID], 0):
+                raise SystemExit(f"OpenDeck was not queued on {channel}")
+        for channel in ("normal", "hardcore"):
+            os.environ["WASD_CHANNEL"] = channel
             install_ids([SUNSHINE_ID], install_runner)
-        except InstallError:
-            raise SystemExit("Sunshine was refused on hardcore") from None
-        if installed[-1][-1] != SUNSHINE_ID:
-            raise SystemExit(f"Sunshine was not downloaded: {installed[-1]}")
-        os.environ["WASD_CHANNEL"] = "normal"
-        try:
-            install_ids([SUNSHINE_ID], install_runner)
-        except InstallError as exc:
-            if str(exc) != "That app was refused.":
-                raise SystemExit(f"Sunshine on normal was {exc}") from exc
-        else:
-            raise SystemExit("Sunshine was installed on normal")
-        sunshine_calls = [args for args in installed if SUNSHINE_ID in args]
-        if len(sunshine_calls) != 1:
-            raise SystemExit(f"Sunshine reached flatpak {len(sunshine_calls)} times")
-        os.environ["WASD_CHANNEL"] = "hardcore"
-        install_ids([OPENDECK_ID], install_runner)
-        if installed[-1][-1] != OPENDECK_ID:
-            raise SystemExit(f"OpenDeck was not downloaded: {installed[-1]}")
-        os.environ["WASD_CHANNEL"] = "normal"
-        try:
+            if installed[-1][-1] != SUNSHINE_ID:
+                raise SystemExit(f"Sunshine was not downloaded on {channel}: {installed[-1]}")
             install_ids([OPENDECK_ID], install_runner)
-        except InstallError as exc:
-            if str(exc) != "That app was refused.":
-                raise SystemExit(f"OpenDeck on normal was {exc}") from exc
-        else:
-            raise SystemExit("OpenDeck was installed on normal")
-        opendeck_calls = [args for args in installed if OPENDECK_ID in args]
-        if len(opendeck_calls) != 1:
-            raise SystemExit(f"OpenDeck reached flatpak {len(opendeck_calls)} times")
+            if installed[-1][-1] != OPENDECK_ID:
+                raise SystemExit(f"OpenDeck was not downloaded on {channel}: {installed[-1]}")
+        if sum(1 for args in installed if SUNSHINE_ID in args) != 2:
+            raise SystemExit("Sunshine was not installed on both channels")
+        if sum(1 for args in installed if OPENDECK_ID in args) != 2:
+            raise SystemExit("OpenDeck was not installed on both channels")
     finally:
         if previous_channel is None:
             os.environ.pop("WASD_CHANNEL", None)

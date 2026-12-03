@@ -144,8 +144,8 @@ Window {
         }
         return false
     }
-    readonly property var offeredAppNames: hardcore ? appNames.concat(hardcoreAppNames) : appNames
-    readonly property var offeredAppIds: hardcore ? appIds.concat(hardcoreAppIds) : appIds
+    readonly property var offeredAppNames: appNames.concat(hardcoreAppNames)
+    readonly property var offeredAppIds: appIds.concat(hardcoreAppIds)
     readonly property var gameNames: [
         "itch.io", "0 A.D.", "OpenTTD", "SuperTuxKart", "Luanti",
         "Battle for Wesnoth", "Freeciv"
@@ -1139,8 +1139,6 @@ Window {
             const name = item && item.name
             if (!name)
                 continue
-            if (!hardcore && hardcoreAppIds.indexOf(item.id) >= 0)
-                continue
             if (offeredAppNames.indexOf(name) >= 0)
                 apps.push(name)
             else if (gameNames.indexOf(name) >= 0)
@@ -1154,17 +1152,7 @@ Window {
     }
 
     function savedApps(rows) {
-        const list = rows || []
-        if (hardcore)
-            return list
-        const kept = []
-        for (let i = 0; i < list.length; i++) {
-            const item = list[i]
-            if (item && hardcoreAppIds.indexOf(item.id) >= 0)
-                continue
-            kept.push(item)
-        }
-        return kept
+        return rows || []
     }
 
     function knownNames(value, allowed) {
@@ -1869,8 +1857,6 @@ Window {
             if (!hit || !hit.id || seen[hit.id])
                 continue
             if (gameIds.indexOf(hit.id) >= 0 || emulatorIds.indexOf(hit.id) >= 0)
-                continue
-            if (!hardcore && hardcoreAppIds.indexOf(hit.id) >= 0)
                 continue
             const curated = offeredAppIds.indexOf(hit.id)
             seen[hit.id] = true
