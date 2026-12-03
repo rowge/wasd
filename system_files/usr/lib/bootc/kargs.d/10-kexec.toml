@@ -1,4 +1,5 @@
-# Easy Anti-Cheat reads the kernel command line. Setting the sysctl
-# after boot is too late, because kexec could already have replaced
-# the kernel. The switch stays on for that boot.
-kargs = ["sysctl.kernel.kexec_load_disabled=1"]
+# Easy Anti-Cheat reads these off the kernel command line. Kexec has
+# to be off before userspace starts. Lockdown has to be integrity.
+# The Intel IOMMU stays off unless the command line turns it on.
+# Passthrough stays off, so this file does not set iommu=pt.
+kargs = ["sysctl.kernel.kexec_load_disabled=1", "lockdown=integrity", "intel_iommu=on"]
