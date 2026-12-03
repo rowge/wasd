@@ -5,6 +5,11 @@ set -ouex pipefail
 cp -avf /ctx/system_files/. /
 bash /usr/lib/dracut/modules.d/90wasd-plymouth/module-setup.sh --self-check
 
+# Fortnite's anti-cheat requires this on the kernel command line.
+# bootc applies kargs.d on install and on a later image update.
+grep -qxF 'kargs = ["sysctl.kernel.kexec_load_disabled=1"]' \
+    /usr/lib/bootc/kargs.d/10-kexec.toml
+
 # KWin starts the program named Xwayland. The package binary allows 256
 # clients. Keep that binary and put the higher cap on the name KWin runs.
 if [[ ! -x /usr/libexec/wasd-xwayland ]]; then
