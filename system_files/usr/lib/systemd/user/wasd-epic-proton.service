@@ -1,0 +1,13 @@
+[Unit]
+Description=Run Epic games through WASD's Proton
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/libexec/launchers.py --epic-watch
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target

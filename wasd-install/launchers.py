@@ -6,6 +6,7 @@ install, and sign-in stay in that window. The self-check injects the command
 runner and the download. It does not call Lutris, Wine, umu, or the network.
 """
 
+import fcntl
 import json
 import os
 import re
@@ -18,6 +19,7 @@ import subprocess
 import sys
 import tarfile
 import threading
+import time
 import urllib.parse
 import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -117,6 +119,39 @@ _EPIC_LINUX = (
     "https://launcher-public-service-prod06.ol.epicgames.com"
     "/launcher/api/installer/download/EpicGamesLauncher-x86_64.AppImage"
 )
+# Launcher 0.126 asks for this Proton when it has not written a newer pin.
+# The games do not run it. umu's default Proton runs them.
+_EPIC_PROTON_FALLBACK = "GE-Proton10-34"
+_EPIC_RUNTIME_NAME = re.compile(r"^GE-Proton[0-9][A-Za-z0-9._-]*$")
+_EPIC_PROTON_URL = re.compile(
+    br"proton-ge-custom/releases/download/(GE-Proton[0-9][A-Za-z0-9._-]*)/"
+)
+_EPIC_RUN_VERBS = ("run", "waitforexitandrun", "runinprefix")
+_EPIC_ID = re.compile(r"^[A-Za-z0-9._-]{1,80}$")
+# An AppImage leaves its own libraries in the game's environment.
+_EPIC_APPIMAGE_KEYS = (
+    "PYTHONHOME",
+    "PYTHONPATH",
+    "APPDIR",
+    "APPIMAGE",
+    "ARGV0",
+    "OWD",
+    "GDK_PIXBUF_MODULE_FILE",
+    "GIO_EXTRA_MODULES",
+    "GIO_MODULE_DIR",
+    "GSETTINGS_SCHEMA_DIR",
+    "GTK_IM_MODULE_FILE",
+    "GTK_PATH",
+    "GST_PLUGIN_SCANNER",
+    "GST_PLUGIN_SYSTEM_PATH",
+    "GST_PLUGIN_PATH",
+    "GST_PLUGIN_SYSTEM_PATH_1_0",
+    "GST_PLUGIN_PATH_1_0",
+    "GST_PLUGIN_SCANNER_1_0",
+    "PERLLIB",
+    "GI_TYPELIB_PATH",
+    "QT_PLUGIN_PATH",
+)
 # The MSI shortcut targets Win32 under Program Files (x86). Some installs
 # now use Win64, and some put that tree under Program Files.
 _EPIC_PROGRAMS = (
@@ -159,6 +194,8 @@ CATALOG = {
         # The image does not carry the file. Games stay out of /games/epic.
         # The preview asks where to install them. A guessed path could hide
         # files, so this row does not point the program at a folder.
+        # A game it starts is handed to umu, on the same Proton as the
+        # Windows row. The preview's own Proton is not used.
         native=True,
     ),
     "Epic Games (Windows)": Launcher(
@@ -1460,6 +1497,9 @@ def _prepare_native(env, home, launcher, games, fetch, program=None):
     _browser_env(env, home)
     _game_preload(env, home)
     _register_cfauth(home, launcher, program)
+    if launcher.launcher_id == "epic-linux":
+        # Before the preview starts, so a game does not download its Proton.
+        _epic_sync_proton(home, env, program)
     if launcher.launcher_id in JAVA_CONFIG:
         _ensure_java(games, fetch)
         _write_java_path(games, launcher)
@@ -2338,6 +2378,473 @@ def umu_env(prefix, launcher):
     return env
 
 
+def _run_launcher(runner, command, env, home, launcher, program):
+    """Open the program. Keep the Epic stub in place until that program exits."""
+    hold = None
+    if launcher.launcher_id == "epic-linux":
+        hold = _epic_hold(home, env, program)
+    try:
+        return runner(command, env)
+    finally:
+        if hold is not None:
+            hold()
+
+
+def _epic_data_home(home, env):
+    """Where the Linux launcher stores a game. The self-check stays in its home."""
+    home = Path(home)
+    if os.environ.get("WASD_SELF_CHECK") == "1":
+        return home / ".local" / "share"
+    raw = env.get("XDG_DATA_HOME", "")
+    if raw:
+        candidate = Path(raw)
+        if candidate.is_absolute() and not candidate.is_symlink():
+            return candidate
+    return home / ".local" / "share"
+
+
+def _epic_safe_runtime(home, env):
+    """The runtime directory, created without following a link out of it."""
+    current = _epic_data_home(home, env)
+    if current.is_symlink():
+        return None
+    for part in ("com.epicgames.eglv2", "compat", "runtime"):
+        current = current / part
+        if current.is_symlink():
+            return None
+    try:
+        current.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return None
+    if current.is_symlink() or not current.is_dir():
+        return None
+    return current
+
+
+def _epic_program_bytes(program):
+    """The Proton name baked into the launcher, without reading the whole file twice."""
+    if program is None:
+        return b""
+    path = Path(program)
+    if path.is_symlink() or not path.is_file():
+        return b""
+    needle = b"proton-ge-custom/releases/download/GE-Proton"
+    try:
+        with path.open("rb") as handle:
+            prev = b""
+            read = 0
+            while read < 512 * 1024 * 1024:
+                chunk = handle.read(1024 * 1024)
+                if not chunk:
+                    return b""
+                read += len(chunk)
+                window = prev + chunk
+                at = window.find(needle)
+                if at >= 0:
+                    return window[at:at + 160]
+                prev = window[-120:]
+    except OSError:
+        return b""
+    return b""
+
+
+def epic_runtime_names(pin_text, program_bytes):
+    """Runtime names the Linux launcher may download. A bad name is ignored."""
+    names = []
+
+    def add(name):
+        if isinstance(name, str) and _EPIC_RUNTIME_NAME.fullmatch(name) and name not in names:
+            names.append(name)
+
+    if isinstance(pin_text, str) and pin_text:
+        try:
+            data = json.loads(pin_text)
+        except json.JSONDecodeError:
+            data = None
+        if isinstance(data, dict):
+            add(data.get("version"))
+    if isinstance(program_bytes, (bytes, bytearray)):
+        match = _EPIC_PROTON_URL.search(program_bytes)
+        if match:
+            add(match.group(1).decode("ascii", "replace"))
+    if not names:
+        add(_EPIC_PROTON_FALLBACK)
+    return names
+
+
+def epic_game_id(installations, codename, args):
+    """umu's id for one Epic install. umu-default when that install is unknown."""
+    appid = ""
+    if isinstance(installations, str) and isinstance(codename, str) and codename:
+        for line in installations.splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                item = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(item, dict) and item.get("artifactId") == codename:
+                space = item.get("namespace")
+                if isinstance(space, str):
+                    appid = space
+    if not appid:
+        for item in args or ():
+            if isinstance(item, str) and item.startswith("-epicsandboxid="):
+                appid = item.split("=", 1)[1]
+    if isinstance(appid, str) and _EPIC_ID.fullmatch(appid):
+        return "umu-" + appid
+    return "umu-default"
+
+
+def _epic_installations(runtime):
+    runtime = Path(runtime)
+    if len(runtime.parents) < 3:
+        return ""
+    listing = runtime.parents[2] / "installations.jsonl"
+    if listing.is_symlink() or not listing.is_file():
+        return ""
+    try:
+        return listing.read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return ""
+
+
+def _epic_prefix(value):
+    if not isinstance(value, str) or not value or "\x00" in value or "\n" in value:
+        return ""
+    path = Path(value)
+    if not path.is_absolute() or path.is_symlink():
+        return ""
+    return str(path)
+
+
+def epic_game_env(base, runtime, args):
+    """The environment umu gets for one game. Proton is umu's own default."""
+    prefix = _epic_prefix(base.get("STEAM_COMPAT_DATA_PATH", ""))
+    if not prefix:
+        return None
+    env = dict(base)
+    library = env.get("LD_LIBRARY_PATH", "")
+    if env.get("APPDIR") or ".mount_" in library:
+        for key in _EPIC_APPIMAGE_KEYS:
+            env.pop(key, None)
+        env.pop("LD_LIBRARY_PATH", None)
+        kept = [
+            part
+            for part in env.get("LD_PRELOAD", "").split(":")
+            if part and ".mount_" not in part
+        ]
+        if kept:
+            env["LD_PRELOAD"] = ":".join(kept)
+        else:
+            env.pop("LD_PRELOAD", None)
+    # The Windows launcher leaves this unset. umu then uses UMU-Latest.
+    env.pop("PROTONPATH", None)
+    env.pop("WASD_SPOOF_UID", None)
+    env.pop("WASD_OPEN_SOCKET", None)
+    env["GAMEID"] = epic_game_id(_epic_installations(runtime), Path(prefix).name, args)
+    env["STORE"] = "egs"
+    env["WINEPREFIX"] = prefix
+    env["WASD_GAME"] = "1"
+    env.pop("STEAM_COMPAT_DATA_PATH", None)
+    env.pop("STEAM_COMPAT_CLIENT_INSTALL_PATH", None)
+    return env
+
+
+def _epic_shim_text(helper):
+    helper = json.dumps(str(helper))
+    return (
+        "#!/usr/bin/env python3\n"
+        "# wasd-epic-proton\n"
+        "import os\n"
+        "import sys\n"
+        "runtime = os.path.dirname(os.path.realpath(__file__))\n"
+        f"helper = {helper}\n"
+        "os.execv(sys.executable, [sys.executable, helper, '--epic-proton', runtime, *sys.argv[1:]])\n"
+    )
+
+
+def _epic_pin_text(root):
+    path = Path(root) / "pin-cache.json"
+    if path.is_symlink() or not path.is_file():
+        return ""
+    try:
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return ""
+
+
+def _epic_settled(path):
+    """True when a downloaded proton script has stopped growing."""
+    if path.is_symlink() or not path.is_file():
+        return False
+    try:
+        first = path.stat().st_size
+    except OSError:
+        return False
+    if first <= 0:
+        return False
+    time.sleep(0.2)
+    try:
+        second = path.stat().st_size
+    except OSError:
+        return False
+    return first == second and second > 0
+
+
+def _write_proton(path, text):
+    path = Path(path)
+    if path.is_symlink():
+        return False
+    tmp = path.with_name("proton.wasd-new")
+    if tmp.is_symlink() or tmp.is_dir():
+        return False
+    try:
+        tmp.write_text(text, encoding="utf-8")
+        os.chmod(tmp, 0o755)
+        os.replace(tmp, path)
+    except OSError:
+        tmp.unlink(missing_ok=True)
+        return False
+    return True
+
+
+def _epic_lock(root):
+    path = Path(root) / ".wasd-epic-proton.lock"
+    if path.is_symlink():
+        return None
+    try:
+        handle = path.open("a", encoding="utf-8")
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+    except OSError:
+        return None
+    return handle
+
+
+def _epic_create_stub(root, name, helper):
+    dest = Path(root) / name
+    if dest.exists() or dest.is_symlink():
+        return False
+    tmp = Path(root) / (".wasd-" + name)
+    if tmp.is_symlink():
+        return False
+    if tmp.exists():
+        _unlink_tree(tmp)
+    try:
+        tmp.mkdir()
+    except OSError:
+        return False
+    text = _epic_shim_text(helper)
+    try:
+        proton = tmp / "proton"
+        proton.write_text(text, encoding="utf-8")
+        os.chmod(proton, 0o755)
+        (tmp / "version").write_text(f"{int(time.time())} {name}\n", encoding="utf-8")
+        (tmp / "toolmanifest.vdf").write_text(
+            '"manifest"\n{\n  "version" "2"\n  "commandline" "/proton %verb%"\n}\n',
+            encoding="utf-8",
+        )
+        (tmp / "compatibilitytool.vdf").write_text(
+            '"compatibilitytools"\n{\n  "compat_tools"\n  {\n    "'
+            + name
+            + '"\n    {\n      "install_path" "."\n      "display_name" "'
+            + name
+            + ' (umu)"\n      "from_oslist" "windows"\n      "to_oslist" "linux"\n    }\n  }\n}\n',
+            encoding="utf-8",
+        )
+        (tmp / ".wasd-epic-proton").write_text(
+            "Games run through umu. This directory stands in for the Proton build\n"
+            "the launcher would download.\n",
+            encoding="utf-8",
+        )
+        os.chmod(tmp, 0o755)
+        os.rename(tmp, dest)
+    except OSError:
+        if tmp.exists() and not tmp.is_symlink():
+            _unlink_tree(tmp)
+        return False
+    return dest.is_dir() and not dest.is_symlink()
+
+
+def _epic_patch_proton(dest, helper):
+    """Point one runtime's proton at umu. The downloaded build is kept beside it."""
+    dest = Path(dest)
+    if dest.is_symlink() or not dest.is_dir():
+        return False
+    proton = dest / "proton"
+    if proton.is_symlink():
+        return False
+    wanted = _epic_shim_text(helper)
+    if proton.is_file():
+        try:
+            current = proton.read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            current = ""
+        if current == wanted:
+            return True
+        if "# wasd-epic-proton" not in current:
+            if not _epic_settled(proton):
+                return False
+            orig = dest / "proton.ge-orig"
+            if orig.is_symlink():
+                return False
+            try:
+                os.replace(proton, orig)
+            except OSError:
+                return False
+    return _write_proton(proton, wanted)
+
+
+def _epic_sync_proton(home, env, program, program_bytes=None):
+    """Put a umu stub where the Linux launcher looks for its Proton."""
+    root = _epic_safe_runtime(home, env)
+    if root is None:
+        return []
+    if program_bytes is None:
+        program_bytes = _epic_program_bytes(program)
+    names = epic_runtime_names(_epic_pin_text(root), program_bytes)
+    try:
+        existing = [item.name for item in root.iterdir() if item.is_dir() and not item.is_symlink()]
+    except OSError:
+        existing = []
+    for name in existing:
+        if _EPIC_RUNTIME_NAME.fullmatch(name) and name not in names:
+            names.append(name)
+    helper = Path(__file__).resolve()
+    lock = _epic_lock(root)
+    if lock is None:
+        return []
+    done = []
+    try:
+        for name in names:
+            if not _EPIC_RUNTIME_NAME.fullmatch(name):
+                continue
+            dest = root / name
+            if dest.is_symlink():
+                continue
+            if not dest.exists():
+                if _epic_create_stub(root, name, helper):
+                    done.append(name)
+                continue
+            if _epic_patch_proton(dest, helper):
+                done.append(name)
+    finally:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+        lock.close()
+    return done
+
+
+def _epic_hold(home, env, program):
+    """Keep replacing a Proton the launcher downloads while it is open."""
+    if os.environ.get("WASD_SELF_CHECK") == "1":
+        return None
+    scanned = _epic_program_bytes(program)
+    stop = threading.Event()
+
+    def loop():
+        while not stop.is_set():
+            try:
+                _epic_sync_proton(home, env, None, program_bytes=scanned)
+            except OSError:
+                pass
+            stop.wait(0.5)
+
+    thread = threading.Thread(target=loop, name="wasd-epic-proton", daemon=True)
+    thread.start()
+
+    def halt():
+        stop.set()
+        thread.join(timeout=2)
+
+    return halt
+
+
+def _epic_installed_app(home):
+    path = _cache(home, CATALOG["Epic Games"])
+    if path.is_symlink() or not path.is_file():
+        return None
+    return path
+
+
+def epic_watch_main():
+    """Replace the launcher's Proton for this login. Fortnite's icon starts the launcher itself."""
+    home = _home()
+    env = os.environ.copy()
+    seen = None
+    blob = b""
+    while True:
+        program = _epic_installed_app(home)
+        data = _epic_data_home(home, env) / "com.epicgames.eglv2"
+        wait = 5
+        if program is not None or (data.exists() and not data.is_symlink()):
+            stamp = None
+            if program is not None:
+                try:
+                    stamp = program.stat().st_mtime_ns
+                except OSError:
+                    stamp = None
+            if stamp != seen:
+                blob = _epic_program_bytes(program)
+                seen = stamp
+            try:
+                _epic_sync_proton(home, env, None, program_bytes=blob)
+            except OSError:
+                pass
+            wait = 0.5
+        time.sleep(wait)
+
+
+def epic_proton_main(argv):
+    """The stub proton. A game verb is umu. Anything else stays with the saved Proton."""
+    if os.geteuid() == 0:
+        return 1
+    try:
+        index = argv.index("--epic-proton")
+    except ValueError:
+        return 1
+    rest = argv[index + 1:]
+    if not rest:
+        return 1
+    runtime = Path(rest[0])
+    if (
+        not runtime.is_absolute()
+        or runtime.is_symlink()
+        or not runtime.is_dir()
+        or not _EPIC_RUNTIME_NAME.fullmatch(runtime.name)
+    ):
+        return 1
+    game_argv = rest[1:]
+    verb = game_argv[0] if game_argv else ""
+    orig = runtime / "proton.ge-orig"
+    has_orig = orig.is_file() and not orig.is_symlink() and os.access(orig, os.X_OK)
+    if verb not in _EPIC_RUN_VERBS:
+        if has_orig:
+            try:
+                os.execv(str(orig), [str(orig), *game_argv])
+            except OSError:
+                return 1
+        return 1
+    env = epic_game_env(os.environ, runtime, game_argv[1:])
+    if env is None:
+        return 1
+    umu = umu_bin()
+    if not os.access(umu, os.X_OK):
+        return 1
+    feed_log(
+        "Epic game "
+        + env.get("GAMEID", "")
+        + " through umu, prefix "
+        + env.get("WINEPREFIX", "")
+        + "\n"
+    )
+    try:
+        os.execve(umu, [umu, *game_argv], env)
+    except OSError:
+        return 1
+    return 1
+
+
 def rsi_setup_url(text):
     """The setup file named by Roberts Space Industries' latest.yml."""
     if not isinstance(text, str):
@@ -2674,7 +3181,7 @@ def install_launcher(home, name, runner, fetch, root=None, force_setup=False):
     if launcher.native:
         _prepare_native(env, home, launcher, games, fetch, target)
     command = _launch_argv(home.name, launcher, prefix, games, [str(target)], home)
-    code = runner(command, env)
+    code = _run_launcher(runner, command, env, home, launcher, target)
     ensure_links(prefix, games, saves, home.name, launcher, home)
     write_menu(home, name, root)
     if code != 0:
@@ -2714,7 +3221,7 @@ def launch_installed(home, name, runner, root=None, fetch=None):
     if launcher.native:
         _prepare_native(env, home, launcher, games, fetch, program)
     command = _launch_argv(home.name, launcher, prefix, games, [str(program)], home)
-    code = runner(command, env)
+    code = _run_launcher(runner, command, env, home, launcher, program)
     write_menu(home, name, root)
     if code != 0:
         raise LauncherError("Could not open that launcher.")
@@ -3209,6 +3716,11 @@ def self_check():
         star_env = umu_env(prefix, CATALOG["Star Citizen"])
         if star_env.get("GAMEID") != "umu-starcitizen" or star_env.get("PROTONPATH") != "GE-Proton":
             raise SystemExit("Star Citizen did not use its Proton")
+        win_epic = umu_env(prefix, CATALOG["Epic Games (Windows)"])
+        if "PROTONPATH" in win_epic or win_epic.get("GAMEID") != "umu-default":
+            raise SystemExit("the Windows Epic launcher used the Star Citizen Proton")
+        if win_epic.get("STORE"):
+            raise SystemExit("the Windows Epic launcher turned on the Battle.net workaround")
         if star_env.get("WINEDLLOVERRIDES") != "dxwebsetup.exe,dotNetFx45_Full_setup.exe=d":
             raise SystemExit("Star Citizen would run the launcher's own installers")
         if "STORE" in star_env:
@@ -3605,6 +4117,87 @@ def self_check():
         check_native("Spawn", "spawn", "appimage")
         check_native("Game Jolt", "gamejolt", "folder")
         check_native("Epic Games", "epic-linux", "plain")
+        epic_root = home / ".local/share/com.epicgames.eglv2/compat/runtime" / _EPIC_PROTON_FALLBACK
+        shim = epic_root / "proton"
+        if not shim.is_file() or shim.is_symlink() or not os.access(shim, os.X_OK):
+            raise SystemExit("Epic did not replace its Proton")
+        shim_text = shim.read_text(encoding="utf-8")
+        if "# wasd-epic-proton" not in shim_text or "--epic-proton" not in shim_text:
+            raise SystemExit("Epic did not replace its Proton")
+        if "GE-Proton10-34.tar.gz" in shim_text or "umu-run" in shim_text:
+            raise SystemExit("Epic would download its Proton")
+        manifest = (epic_root / "toolmanifest.vdf").read_text(encoding="utf-8")
+        if "/proton %verb%" not in manifest:
+            raise SystemExit("Epic would not run the stub")
+        if any(key in calls[-1][1] for key in ("GAMEID", "WINEPREFIX", "PROTONPATH")):
+            raise SystemExit("Epic's launcher was given a Wine prefix")
+        if any("umu-run" in str(part) for part in calls[-1][0]):
+            raise SystemExit("Epic's launcher was opened with Wine")
+        if epic_runtime_names('{"version":"../x"}', b"") != [_EPIC_PROTON_FALLBACK]:
+            raise SystemExit("Epic accepted a Proton name that leaves its folder")
+        pinned = epic_runtime_names(
+            '{"version":"GE-Proton11-2"}',
+            b"proton-ge-custom/releases/download/GE-Proton10-34/",
+        )
+        if pinned != ["GE-Proton11-2", "GE-Proton10-34"]:
+            raise SystemExit(f"Epic ignored its pinned Proton: {pinned}")
+        listing = '{"artifactId":"Fortnite","namespace":"fn"}\n'
+        if epic_game_id(listing, "Fortnite", []) != "umu-fn":
+            raise SystemExit("Fortnite was not handed to umu")
+        if epic_game_id("", "Fortnite", ["-epicsandboxid=fn"]) != "umu-fn":
+            raise SystemExit("Fortnite was not handed to umu")
+        if epic_game_id('{"artifactId":"Fortnite","namespace":"../fn"}', "Fortnite", []) != "umu-default":
+            raise SystemExit("Fortnite accepted a prefix that leaves its folder")
+        if epic_game_id("", "missing", []) != "umu-default":
+            raise SystemExit("an unknown Epic game was given another game's id")
+        install_list = home / ".local/share/com.epicgames.eglv2/installations.jsonl"
+        install_list.write_text(listing, encoding="utf-8")
+        prefix_path = home / ".local/share/com.epicgames.eglv2/compat/compatdata/Fortnite"
+        prefix_path.mkdir(parents=True)
+        game_env = epic_game_env(
+            {
+                "STEAM_COMPAT_DATA_PATH": str(prefix_path),
+                "PROTONPATH": "GE-Proton10-34",
+                "APPDIR": "/tmp/epic",
+                "LD_LIBRARY_PATH": "/tmp/.mount_epic/lib",
+                "LD_PRELOAD": "/tmp/.mount_epic/preload:/usr/libexec/wasd-noroot.so",
+                "WASD_SPOOF_UID": "1",
+            },
+            epic_root,
+            ["FortniteClient.exe"],
+        )
+        if game_env is None or "PROTONPATH" in game_env or game_env.get("GAMEID") != "umu-fn":
+            raise SystemExit(f"Fortnite did not use umu's Proton: {game_env}")
+        if game_env.get("STORE") != "egs" or game_env.get("WINEPREFIX") != str(prefix_path):
+            raise SystemExit(f"Fortnite did not keep its prefix: {game_env}")
+        if "STEAM_COMPAT_DATA_PATH" in game_env or "APPDIR" in game_env or "LD_LIBRARY_PATH" in game_env:
+            raise SystemExit("Fortnite kept the launcher's libraries")
+        if game_env.get("WASD_SPOOF_UID") or ".mount_" in game_env.get("LD_PRELOAD", ""):
+            raise SystemExit("Fortnite would hide its prefix owner")
+        if game_env.get("LD_PRELOAD") != "/usr/libexec/wasd-noroot.so":
+            raise SystemExit("Fortnite dropped the id library")
+        if epic_game_env({}, epic_root, []) is not None:
+            raise SystemExit("Fortnite started without its prefix")
+        saved = "#!/bin/sh\necho ge\n"
+        shim.write_text(saved, encoding="utf-8")
+        os.chmod(shim, 0o755)
+        _epic_sync_proton(home, {}, None, program_bytes=b"")
+        if (epic_root / "proton.ge-orig").read_text(encoding="utf-8") != saved:
+            raise SystemExit("Epic's Proton was deleted")
+        if "# wasd-epic-proton" not in shim.read_text(encoding="utf-8"):
+            raise SystemExit("Epic did not replace its Proton")
+        _epic_sync_proton(home, {}, None, program_bytes=b"")
+        if (epic_root / "proton.ge-orig").read_text(encoding="utf-8") != saved:
+            raise SystemExit("Epic's Proton was deleted")
+        unit = Path(__file__).resolve().parent.parent / "system_files/usr/lib/systemd/user/wasd-epic-proton.service"
+        if not unit.is_file():
+            unit = Path("/usr/lib/systemd/user/wasd-epic-proton.service")
+        if "ExecStart=/usr/libexec/launchers.py --epic-watch\n" not in unit.read_text(encoding="utf-8"):
+            raise SystemExit("a login would leave Epic on its own Proton")
+        if "system_files" in unit.parts:
+            link = unit.parent / "graphical-session.target.wants" / "wasd-epic-proton.service"
+            if not link.is_symlink() or os.readlink(link) != "../wasd-epic-proton.service":
+                raise SystemExit("a login would leave Epic on its own Proton")
 
         def java_tar(members):
             import io
@@ -4632,6 +5225,11 @@ def main(argv):
     if os.environ.get("WASD_SELF_CHECK") == "1":
         print("self-check tried to open a launcher", file=sys.stderr)
         return 2
+    if "--epic-proton" in argv:
+        return epic_proton_main(argv)
+    if "--epic-watch" in argv:
+        epic_watch_main()
+        return 0
     if "--window" in argv:
         return serve_window("--preview" in argv)
     flag, name = _open_name(argv)
