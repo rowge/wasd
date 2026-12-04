@@ -15,6 +15,12 @@ test -x /usr/libexec/wasd-keybox-lock
 /usr/libexec/wasd-keybox-lock --self-check
 test -L /usr/lib/systemd/user/graphical-session-pre.target.wants/wasd-keybox-lock.service
 
+# The Linux Epic launcher starts a game with the Proton it downloaded.
+# This runs for the login, including a game opened from its own icon.
+test -L /usr/lib/systemd/user/graphical-session.target.wants/wasd-epic-proton.service
+grep -qxF 'ExecStart=/usr/libexec/launchers.py --epic-watch' \
+    /usr/lib/systemd/user/wasd-epic-proton.service
+
 # KWin starts the program named Xwayland. The package binary allows 256
 # clients. Keep that binary and put the higher cap on the name KWin runs.
 if [[ ! -x /usr/libexec/wasd-xwayland ]]; then
@@ -1154,6 +1160,9 @@ CLEAR_FILES = (
     "/usr/libexec/wasd-keybox-lock",
     "/usr/lib/systemd/user/wasd-keybox-lock.service",
     "/usr/lib/systemd/user/graphical-session-pre.target.wants/wasd-keybox-lock.service",
+    # The Linux Epic games use umu. The wants entry is a symlink.
+    "/usr/lib/systemd/user/wasd-epic-proton.service",
+    "/usr/lib/systemd/user/graphical-session.target.wants/wasd-epic-proton.service",
     "/usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/zz-wasd-menu.js",
     "/usr/share/applications/wasd-starship.desktop",
     "/usr/share/applications/wasd-kitten-cannon.desktop",
