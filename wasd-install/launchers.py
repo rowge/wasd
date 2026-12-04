@@ -2520,7 +2520,7 @@ def _epic_prefix(value):
 
 
 def epic_game_env(base, runtime, args):
-    """The environment umu gets for one game. Proton is umu's own default."""
+    """The environment umu gets for one game. Proton is GE-Proton."""
     prefix = _epic_prefix(base.get("STEAM_COMPAT_DATA_PATH", ""))
     if not prefix:
         return None
@@ -2539,8 +2539,9 @@ def epic_game_env(base, runtime, args):
             env["LD_PRELOAD"] = ":".join(kept)
         else:
             env.pop("LD_PRELOAD", None)
-    # The Windows launcher leaves this unset. umu then uses UMU-Latest.
-    env.pop("PROTONPATH", None)
+    # Fortnite's trailer needs the AAC decoder in current GE-Proton.
+    # This name is the one umu downloads. The Windows launcher leaves it unset.
+    env["PROTONPATH"] = "GE-Proton"
     env.pop("WASD_SPOOF_UID", None)
     env.pop("WASD_OPEN_SOCKET", None)
     env["GAMEID"] = epic_game_id(_epic_installations(runtime), Path(prefix).name, args)
@@ -4166,8 +4167,8 @@ def self_check():
             epic_root,
             ["FortniteClient.exe"],
         )
-        if game_env is None or "PROTONPATH" in game_env or game_env.get("GAMEID") != "umu-fn":
-            raise SystemExit(f"Fortnite did not use umu's Proton: {game_env}")
+        if game_env is None or game_env.get("PROTONPATH") != "GE-Proton" or game_env.get("GAMEID") != "umu-fn":
+            raise SystemExit(f"Fortnite did not use GE-Proton: {game_env}")
         if game_env.get("STORE") != "egs" or game_env.get("WINEPREFIX") != str(prefix_path):
             raise SystemExit(f"Fortnite did not keep its prefix: {game_env}")
         if "STEAM_COMPAT_DATA_PATH" in game_env or "APPDIR" in game_env or "LD_LIBRARY_PATH" in game_env:
