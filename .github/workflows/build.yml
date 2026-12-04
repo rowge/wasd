@@ -43,6 +43,7 @@ env:
 # this does not run on pull requests.
 # Pushing this file starts another hardcore build of the same tree.
 # A cancelled run is started again by pushing this file.
+# Publish the Fortnite trailer Proton change. The last run was cancelled.
 concurrency:
   group: wasd-hammerite
   cancel-in-progress: false
