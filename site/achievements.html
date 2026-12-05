@@ -54,7 +54,8 @@
     <ul class="works">
       <li>Battle.net</li>
       <li>Rockstar Launcher</li>
-      <li>Epic Games</li>
+      <li>Epic Games. This row is the Linux launcher.</li>
+      <li>Epic Games (Windows). This row is the Windows installer.</li>
       <li>GOG Galaxy</li>
       <li>Ubisoft Connect</li>
       <li>Star Citizen. Click No on the two errors that ask if you want to see more information. The launcher still works.</li>
@@ -97,7 +98,7 @@
       <li>Dolphin</li>
       <li>PCSX2</li>
       <li>RPCS3</li>
-      <li>They start off, and they start empty. They are in that same list.</li>
+      <li>They start checked, and they start empty. They are in that same list.</li>
     </ul>
 
     <h2>Browser games</h2>
@@ -141,6 +142,13 @@
       <li>The Android container is gone.</li>
     </ul>
 
+    <h2>Apps that start off</h2>
+    <ul class="works">
+      <li>Sunshine, so another device can play this PC's games.</li>
+      <li>OpenDeck, for a Stream Deck.</li>
+      <li>They are on the list. They start off.</li>
+    </ul>
+
     <h2>The installer</h2>
     <ul class="works">
       <li>Your name, the computer's name, and a character for the login screen. Click the character again to clear it.</li>
@@ -161,6 +169,7 @@
       <li>Secure Boot still needs Enroll MOK. The password is universalblue.</li>
       <li>Windows on a drive you did not erase gets a line on the boot menu. WASD stays the default. The menu waits 5 seconds.</li>
       <li>If you are reinstalling and the saved choices are on the games drive, the first window lists them. One click installs with those settings. The other button starts over. There is no password popup. It can read the file even when that drive is not mounted yet.</li>
+      <li>When that one click keeps the games drive, and the drive is ext4, btrfs, or xfs, the previous home directory comes back. Downloads is left out when the drive does not have room. The copy on the games drive is removed after that. Starting over warns that the home on this disk is wiped.</li>
       <li>Completing the install runs once on the new desktop. It connects, downloads what you checked, and sets up the launchers one at a time.</li>
     </ul>
 
@@ -173,6 +182,8 @@
       <li>The screen locks after 5 minutes. At 15 minutes it dims and turns off. Plugged in, it stays awake.</li>
       <li>While a Steam game is open, or a game from WASD Launchers, the screen stays on and the PC stays in the quick mode. It goes back when the game closes.</li>
       <li>The wallet does not stop you with a first-run question. Element can store its secrets there.</li>
+      <li>A leftover GnuPG lock is cleared before the wallet opens, so the key still opens after a reboot.</li>
+      <li>For Easy Anti-Cheat, kexec is off at boot, kernel lockdown is integrity, and an Intel PC turns the IOMMU on. Secure Boot and TPM stay settings in the firmware.</li>
       <li>The updater is Bazzite's. The title bar says WASD.</li>
       <li>The checked apps update on their own. That part does not need a restart.</li>
       <li>There is an AMD and Intel download, and an NVIDIA download.</li>
