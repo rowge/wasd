@@ -4,6 +4,8 @@
 Fortnite's anti-cheat requires lockdown=integrity. That setting refuses a
 driver whose key is not trusted. NVIDIA, xone, and v4l2loopback are signed
 with Universal Blue's key. The enrollment password is universalblue.
+The installed image keeps that key at the akmods certificate. A missing
+copy of the live-USB certificate is not the same as a missing enrollment.
 This does not change the kernel command line.
 """
 
@@ -17,7 +19,7 @@ WARNING = (
     "NVIDIA, controller, and camera drivers stay unloaded. "
     "The steps are at wasd.run/mok. The password is universalblue."
 )
-KEY = Path("/usr/share/ublue-os/sb_pubkey.der")
+KEY = Path("/usr/share/ublue-os/etc/pki/akmods/certs/akmods-ublue.der")
 NOTE = Path("/run/wasd/mok-warning")
 
 
@@ -26,11 +28,15 @@ def lockdown_on(cmdline):
 
 
 def key_enrolled(text):
-    """mokutil --test-key prints whether this exact key is enrolled."""
+    """True when mokutil says this key is enrolled.
+
+    --test-key prints "is already enrolled". When that certificate file is
+    absent, --list-enrolled still names it as CN=ublue kernel.
+    """
     lowered = str(text or "").lower()
     if "is already enrolled" in lowered:
         return True
-    return False
+    return "cn=ublue kernel" in lowered
 
 
 def should_warn(cmdline, enrolled):
@@ -38,11 +44,13 @@ def should_warn(cmdline, enrolled):
 
 
 def _mokutil_text():
-    if not KEY.is_file():
-        return ""
+    if KEY.is_file():
+        command = ["mokutil", "--test-key", str(KEY)]
+    else:
+        command = ["mokutil", "--list-enrolled"]
     try:
         proc = subprocess.run(
-            ["mokutil", "--test-key", str(KEY)],
+            command,
             capture_output=True,
             text=True,
             timeout=20,
@@ -92,6 +100,14 @@ def self_check():
         raise SystemExit("an enrolled key was missed")
     if key_enrolled("is already in the enrollment request"):
         raise SystemExit("a pending request looked enrolled")
+    enrolled_subject = (
+        "Subject: O=Universal Blue, OU=kernel signing, "
+        "CN=ublue kernel/emailAddress=security@universal-blue.org"
+    )
+    if not key_enrolled(enrolled_subject):
+        raise SystemExit("the ublue kernel key was missed")
+    if key_enrolled("Subject: CN=fedoraca"):
+        raise SystemExit("the Fedora key looked like the driver key")
     print("mok warning self-check ok")
 
 
