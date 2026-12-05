@@ -155,6 +155,8 @@ jobs:
           # An empty password is a set variable. Unset makes cosign prompt and fail the job.
           COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
           DIGEST: ${{ steps.push-image.outputs.digest }}
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           if [ -z "${COSIGN_PRIVATE_KEY}" ]; then
@@ -164,6 +166,24 @@ jobs:
           curl -fsSL -o "$RUNNER_TEMP/cosign" -L https://github.com/sigstore/cosign/releases/download/v3.1.2/cosign-linux-amd64
           echo "f7622ed3cf22e55e1ae6377c080979ff77a22da9981c11df222a2e444991e7cf  $RUNNER_TEMP/cosign" | sha256sum -c -
           chmod +x "$RUNNER_TEMP/cosign"
+          # podman login is root's credential. cosign reads a docker config.
+          authdir="${RUNNER_TEMP}/docker"
+          mkdir -p "$authdir"
+          chmod 700 "$authdir"
+          trap 'rm -f "$authdir/config.json"' EXIT
+          python3 - <<'PY'
+          import base64, json, os
+          user = os.environ["REGISTRY_USER"]
+          password = os.environ["REGISTRY_PASSWORD"]
+          if not user or not password:
+              raise SystemExit("GHCR credentials for cosign are empty.")
+          auth = base64.b64encode(f"{user}:{password}".encode()).decode()
+          path = os.path.join(os.environ["RUNNER_TEMP"], "docker", "config.json")
+          with open(path, "w") as handle:
+              json.dump({"auths": {"ghcr.io": {"auth": auth}}}, handle)
+          os.chmod(path, 0o600)
+          PY
+          export DOCKER_CONFIG="$authdir"
           # Old bundle format, so rpm-ostree can verify a cosign 3 signature.
           "$RUNNER_TEMP/cosign" sign -y --new-bundle-format=false --use-signing-config=false --key env://COSIGN_PRIVATE_KEY "${IMAGE_REGISTRY}/${IMAGE_NAME}@${DIGEST}"
 
