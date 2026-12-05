@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Erase one disk on a live USB and install WASD.
 
---render prints a kickstart and does not touch a disk.
 --install refuses unless this is a live USB, then runs bootc on the
 selected disk. It does not open another window. After the copy it sets
 up the account, the computer name, sign-in, and the look. It then copies
@@ -10,8 +9,7 @@ restores the security labels on the new system, and enrolls the Secure
 Boot key when the firmware is UEFI. When games were
 requested, it adds that filesystem after those steps and before the USB
 can come out. The account password, the Wi-Fi passphrase, and the
-enrollment password are not stored in the choice file or the kickstart.
-The kickstart renderer still omits them.
+enrollment password are not stored in the choice file.
 """
 
 import argparse
@@ -27,16 +25,15 @@ import sys
 import tempfile
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, "/usr/libexec")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from agents import agents_problem  # noqa: E402
 from launchers import GAMES_DIRS, launchers_problem  # noqa: E402
-from disks import DEVICE_NAME, display_name, is_live, live_disk_names, parse_disks  # noqa: E402
+from disks import DEVICE_NAME, disk_bytes, disk_id, display_name, is_live, live_disk_names, parse_disks  # noqa: E402
 from lookapply import LookError, apply_look, look_from, look_problem  # noqa: E402
 from network import validate_tcp  # noqa: E402
 from boottitle import name_installed  # noqa: E402
-from windowsboot import windows_post  # noqa: E402
 
 HOST_NAME = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
 USER_NAME = re.compile(r"^[a-z][a-z0-9-]{0,31}$")
@@ -140,27 +137,6 @@ COPY_NOTE = (
 )
 MOUNT_FS = {"btrfs", "ext4", "xfs", "ntfs3", "exfat"}
 REV_NAME = re.compile(r"^[0-9a-f]{64}$")
-# The deployment directory on the disk names the checksum. A fixed ostree
-# index does not match what bootc writes.
-DEPLOYMENT_SHELL = """
-deployment=
-found=0
-for dir in /mnt/sysimage/ostree/deploy/default/deploy/*.0; do
-    [ -d "$dir" ] || continue
-    base=${dir##*/}
-    rev=${base%.0}
-    case $rev in
-        *[!0-9a-f]*) continue ;;
-    esac
-    if [ ${#rev} -eq 64 ]; then
-        deployment=$rev
-        found=$((found + 1))
-    fi
-done
-if [ "$found" -ne 1 ]; then
-    deployment=
-fi
-""".strip()
 DISK_COMMANDS = {
     "blkid",
     "mkfs.btrfs",
@@ -297,56 +273,15 @@ def load_choices(payload):
         raise Refuse(problem)
     if not disk_name or "\n" in disk_name:
         raise Refuse("Choose a disk again. Nothing was erased.")
+    for key in ("serial", "wwn"):
+        if data.get(key) and not disk_id(data.get(key)):
+            raise Refuse("Choose a disk again. Nothing was erased.")
+    if data.get("bytes") not in (None, "", 0) and (plain_int(data.get("bytes")) is None or data.get("bytes") <= 0):
+        raise Refuse("Choose a disk again. Nothing was erased.")
     encoded = json.dumps(data, indent=2)
     if CHOICES_END in encoded:
         raise Refuse("The choices could not be saved. Nothing was erased.")
     return data, encoded
-
-
-def filtered_defaults(text):
-    kept = []
-    for line in text.splitlines():
-        if re.match(r"^\s*user\b", line):
-            continue
-        if re.search(r"--password\b", line):
-            continue
-        kept.append(line)
-    body = "\n".join(kept).strip()
-    if "ostreecontainer" not in body:
-        raise Refuse("The live installer defaults have no image. Nothing was erased.")
-    if re.search(r"^\s*user\b", body, re.M) or "--password" in body:
-        raise Refuse("The installer defaults still contain an account password. Nothing was erased.")
-    return body + "\n"
-
-
-def locale_bits():
-    lang = "en_US.UTF-8"
-    locale = Path("/etc/locale.conf")
-    if locale.is_file():
-        for line in locale.read_text(errors="replace").splitlines():
-            if line.startswith("LANG="):
-                value = line.split("=", 1)[1].strip().strip('"')
-                if LANG_NAME.fullmatch(value):
-                    lang = value
-    keymap = "us"
-    vconsole = Path("/etc/vconsole.conf")
-    if vconsole.is_file():
-        for line in vconsole.read_text(errors="replace").splitlines():
-            if line.startswith("KEYMAP="):
-                value = line.split("=", 1)[1].strip().strip('"')
-                if KEYMAP_NAME.fullmatch(value):
-                    keymap = value
-    zone = DEFAULT_ZONE
-    localtime = Path("/etc/localtime")
-    try:
-        target = os.readlink(localtime) if localtime.is_symlink() else ""
-    except OSError:
-        target = ""
-    if "zoneinfo/" in target:
-        value = target.split("zoneinfo/", 1)[1]
-        if ZONE_NAME.fullmatch(value):
-            zone = value
-    return lang, keymap, zone
 
 
 def plain_int(value):
@@ -402,7 +337,7 @@ def games_plan(data, os_device):
             raise Refuse("Set the size for WASD and for games. Nothing was erased.")
         if os_gb < MIN_OS_GB or games_gb < MIN_GAMES_GB:
             raise Refuse("Leave at least 64 GB for WASD and 32 GB for games. Nothing was erased.")
-        if total is not None and os_gb + games_gb > (total // (1024 ** 3)) - OVERHEAD_GB:
+        if total is not None and total > 0 and os_gb + games_gb > (total // (1024 ** 3)) - OVERHEAD_GB:
             raise Refuse("Those sizes do not fit on the selected drive. Nothing was erased.")
         return {"mode": "split", "osGb": os_gb, "gamesGb": games_gb}
     device = raw.get("device") or ""
@@ -413,13 +348,13 @@ def games_plan(data, os_device):
         raise Refuse("Choose the games drive again. Nothing was erased.")
     confirmed = raw.get("confirmed") is True
     if mode == "format":
-        return {
+        return _with_disk_id(raw, {
             "mode": "format",
             "device": device,
             "disk": disk_name,
             "part": first_partition(device),
             "confirmed": confirmed,
-        }
+        })
     part = raw.get("part") or ""
     fstype = str(raw.get("fstype") or "").lower()
     uuid = raw.get("uuid") or ""
@@ -439,7 +374,7 @@ def games_plan(data, os_device):
         paths = library_paths(raw.get("libraries"))
         if paths:
             plan["libraries"] = paths
-    return plan
+    return _with_disk_id(raw, plan)
 
 
 def wipe_plan(data, os_device, games_device):
@@ -464,271 +399,38 @@ def wipe_plan(data, os_device, games_device):
         if not disk_name or "\n" in disk_name or len(disk_name) > 80:
             raise Refuse("Choose that drive again. Nothing was erased.")
         seen.add(device)
-        plans.append({"device": device, "disk": disk_name})
+        plans.append(_with_disk_id(item, {"device": device, "disk": disk_name}))
     return plans
 
 
-def wipe_post(plans):
-    if not plans:
-        return ""
-    commands = []
-    for item in plans:
-        device = item["device"]
-        commands.append(
-            f'wipefs -a "/dev/{device}"\n'
-            f"printf '%s\\n' 'label: gpt' | sfdisk --wipe always \"/dev/{device}\"\n"
-            f'partprobe "/dev/{device}" || true'
-        )
-    body = "\n".join(commands)
-    return f"""
-%post --nochroot --erroronfail --log=/tmp/anacoda_custom_logs/wasd-wipe.log
-set -eu
-{body}
-%end
-"""
+def _with_disk_id(raw, plan):
+    """Keep a serial, WWN, or size when the choice recorded one."""
+    if not isinstance(raw, dict):
+        return plan
+    for key in ("serial", "wwn"):
+        if not raw.get(key):
+            continue
+        value = disk_id(raw.get(key))
+        if not value:
+            raise Refuse("Choose that drive again. Nothing was erased.")
+        plan[key] = value
+    if raw.get("bytes") not in (None, "", 0):
+        number = plain_int(raw.get("bytes"))
+        if number is None or number <= 0:
+            raise Refuse("Choose that drive again. Nothing was erased.")
+        plan["bytes"] = number
+    return plan
 
 
-def storage_lines(device, plan):
-    if plan["mode"] != "split":
-        return (
-            f"ignoredisk --only-use={device}\n"
-            f"clearpart --all --initlabel --disklabel=gpt --drives={device}\n"
-            "autopart --type=btrfs\n"
-            f"bootloader --location=mbr --boot-drive={device}"
-        )
-    os_mib = plan["osGb"] * 1024
-    return (
-        f"ignoredisk --only-use={device}\n"
-        f"clearpart --all --initlabel --disklabel=gpt --drives={device}\n"
-        "reqpart --add-boot\n"
-        f"part / --fstype=btrfs --size={os_mib} --ondisk={device} --label=wasd\n"
-        f"part /games --fstype=btrfs --size=1024 --grow --ondisk={device} --label=games\n"
-        f"bootloader --location=mbr --boot-drive={device}"
-    )
-
-
-def _own_games(prefix, user):
-    folders = " ".join(f"{prefix}/{name}" for name in ("SteamLibrary/steamapps", *GAMES_DIRS))
-    return (
-        f"mkdir -p {folders}\n"
-        "owner=$(awk -F: '$1 == \""
-        + user
-        + "\" { print $3 \":\" $4; exit }' /mnt/sysimage/etc/passwd 2>/dev/null || true)\n"
-        'if [ -n "$owner" ]; then\n'
-        f'    chown "$owner" {prefix} {folders} || true\n'
-        "fi"
-    )
-
-
-def games_post(plan, user):
-    if plan["mode"] == "off":
-        return ""
-    if plan["mode"] == "split":
-        owned = _own_games("/mnt/sysimage/games", user)
-        return f"""
-%post --nochroot --log=/tmp/anacoda_custom_logs/wasd-games.log
-set -u
-if [ -d /mnt/sysimage/games ]; then
-    {owned}
-fi
-%end
-"""
-    mount_fs = "btrfs" if plan["mode"] == "format" else plan["fstype"]
-    uuid = plan.get("uuid") or ""
-    if plan["mode"] == "keep" and plan.get("libraries"):
-        return f"""
-%post --nochroot --erroronfail --log=/tmp/anacoda_custom_logs/wasd-games.log
-set -eu
-part={plan["part"]}
-uuid=$(blkid -s UUID -o value "/dev/$part")
-if [ "$uuid" != "{uuid}" ]; then
-    echo "The games drive changed." >&2
-    exit 1
-fi
-{DEPLOYMENT_SHELL}
-fstab=/mnt/sysimage/etc/fstab
-if [ -n "$deployment" ]; then
-    alt="/mnt/sysimage/ostree/deploy/default/deploy/${{deployment}}.0/etc/fstab"
-    if [ -f "$alt" ]; then
-        fstab=$alt
-    fi
-fi
-if ! grep -q ' /games ' "$fstab"; then
-    printf '%s\\n' "UUID=$uuid /games {mount_fs} defaults,nofail 0 0" >> "$fstab"
-fi
-%end
-"""
-    prepare = ""
-    if plan["mode"] == "format":
-        prepare = f"""
-dev={plan["device"]}
-part={plan["part"]}
-wipefs -a "/dev/$dev"
-printf '%s\\n' 'label: gpt' ', type=linux, name=games' | sfdisk --wipe always "/dev/$dev"
-partprobe "/dev/$dev" || true
-udevadm settle || sleep 2
-mkfs.btrfs -f -K -L games "/dev/$part"
-uuid=$(blkid -s UUID -o value "/dev/$part")
-"""
-    else:
-        prepare = f"""
-part={plan["part"]}
-uuid=$(blkid -s UUID -o value "/dev/$part")
-if [ "$uuid" != "{uuid}" ]; then
-    echo "The games drive changed." >&2
-    exit 1
-fi
-"""
-    owned = _own_games("/run/wasd-games", user)
-    return f"""
-%post --nochroot --erroronfail --log=/tmp/anacoda_custom_logs/wasd-games.log
-set -eu
-{prepare}
-if [ -z "$uuid" ]; then
-    echo "The games drive has no id." >&2
-    exit 1
-fi
-{DEPLOYMENT_SHELL}
-fstab=/mnt/sysimage/etc/fstab
-if [ -n "$deployment" ]; then
-    alt="/mnt/sysimage/ostree/deploy/default/deploy/${{deployment}}.0/etc/fstab"
-    if [ -f "$alt" ]; then
-        fstab=$alt
-    fi
-fi
-if ! grep -q ' /games ' "$fstab"; then
-    printf '%s\\n' "UUID=$uuid /games {mount_fs} defaults,nofail 0 0" >> "$fstab"
-fi
-mkdir -p /run/wasd-games
-mount -t {mount_fs} "UUID=$uuid" /run/wasd-games
-{owned}
-umount /run/wasd-games
-%end
-"""
-
-
-def render_kickstart(data, choices_text, defaults_text):
-    user = data["user"]
-    hostname = data["hostname"]
-    device = data["device"]
-    avatar = data["avatar"]
-    lang, keymap, zone = locale_bits()
-    defaults = filtered_defaults(defaults_text)
-    plan = games_plan(data, device)
-    games_device = plan.get("device") or ""
-    wiped = wipe_plan(data, device, games_device)
-    storage = storage_lines(device, plan)
-    games = games_post(plan, user)
-    if plan.get("libraries"):
-        games_chown = "    true"
-    else:
-        games_chown = "\n".join(
-            [
-                '    chown "$target_user:$target_user" /games',
-                *(
-                    '    install -d -m 0755 -o "$target_user" -g "$target_user" "/games/' + name + '"'
-                    for name in ("SteamLibrary", "SteamLibrary/steamapps", *GAMES_DIRS)
-                ),
-            ]
-        )
-    emptied = wipe_post(wiped)
-    windows = windows_post(device, plan, wiped)
-    # The account is locked here. The post script clears that lock so the
-    # first boot signs in with no password. The chosen password is typed
-    # after install and is not part of this file.
-    return f"""# WASD install for this boot. The account password is not in this file.
-lang {lang}
-keyboard {keymap}
-timezone {zone} --utc
-network --bootproto=dhcp --device=link --activate --onboot=yes --hostname={hostname}
-rootpw --lock
-{storage}
-user --name={user} --groups=wheel --lock
-
-{defaults}
-%post --erroronfail --log=/tmp/anacoda_custom_logs/wasd-account.log
-set -euo pipefail
-target_user={user}
-if ! id "$target_user" >/dev/null 2>&1; then
-    useradd -m -G wheel "$target_user"
-fi
-passwd -d "$target_user"
-install -d -m 0755 /etc/wasd /etc/plasmalogin.conf.d /etc/sddm.conf.d
-cat > /etc/plasmalogin.conf.d/zz-wasd-autologin.conf << 'EOF'
-[Autologin]
-User={user}
-Session=plasma
-Relogin=false
-EOF
-cp /etc/plasmalogin.conf.d/zz-wasd-autologin.conf /etc/sddm.conf.d/zz-wasd-autologin.conf
-cat > /etc/wasd/choices.json << '{CHOICES_END}'
-{choices_text}
-{CHOICES_END}
-chmod 0644 /etc/wasd/choices.json
-home=$(getent passwd "$target_user" | cut -d: -f6)
-if [ -z "$home" ]; then
-    echo "The account has no home directory." >&2
-    exit 1
-fi
-install -d -m 0755 -o "$target_user" -g "$target_user" "$home/.config/autostart"
-cat > "$home/.config/autostart/wasd-complete.desktop" << 'EOF'
-[Desktop Entry]
-Type=Application
-Name=Completing the install
-Exec=/usr/bin/wasd-complete
-X-GNOME-Autostart-enabled=true
-OnlyShowIn=KDE;
-EOF
-chown "$target_user:$target_user" "$home/.config/autostart/wasd-complete.desktop"
-install -d -m 0755 -o "$target_user" -g "$target_user" "$home/Desktop"
-cat > "$home/Desktop/wasd-complete.desktop" << 'EOF'
-[Desktop Entry]
-Type=Application
-Name=Completing the install
-Comment=Finish setting up this computer
-Exec=/usr/bin/wasd-complete
-Icon=wasd-logo
-Terminal=false
-EOF
-chown "$target_user:$target_user" "$home/Desktop/wasd-complete.desktop"
-chmod 0755 "$home/Desktop/wasd-complete.desktop"
-icon=/usr/share/wasd/icons/{avatar}
-if [ -n "{avatar}" ] && [ -f "$icon" ]; then
-    install -d -m 0755 /var/lib/AccountsService/icons /var/lib/AccountsService/users
-    install -m 0644 "$icon" "/var/lib/AccountsService/icons/$target_user"
-    printf '%s\\n' '[User]' "Icon=/var/lib/AccountsService/icons/$target_user" 'SystemAccount=false' > "/var/lib/AccountsService/users/$target_user"
-    install -m 0644 "$icon" "$home/.face"
-    chown "$target_user:$target_user" "$home/.face"
-fi
-if [ -d /games ] && [ ! -L /games ]; then
-{games_chown}
-fi
-if [ -x /usr/libexec/wasd-apply-choices ]; then
-    if ! /usr/libexec/wasd-apply-choices --choices /etc/wasd/choices.json --user "$target_user" --rebuild --no-mark; then
-        echo "The look choices were saved. The first boot will apply them." >&2
-    fi
-fi
-%end
-
-%post --nochroot --log=/tmp/anacoda_custom_logs/wasd-network.log
-set -u
-src=/etc/NetworkManager/system-connections
-if [ -d "$src" ] && [ -n "$(ls -A "$src" 2>/dev/null || true)" ]; then
-    {DEPLOYMENT_SHELL}
-    if [ -n "$deployment" ]; then
-        dest="/mnt/sysimage/ostree/deploy/default/deploy/${{deployment}}.0/etc/NetworkManager/system-connections"
-        mkdir -p "$dest"
-        cp -a "$src"/. "$dest"/ || true
-        chmod 0700 "$dest" || true
-        find "$dest" -type f -exec chmod 0600 {{}} + || true
-    fi
-fi
-%end
-{games}
-{emptied}
-{windows}
-reboot
-"""
+def _identity_mismatch(wanted, found_serial, found_wwn, found_bytes):
+    number = plain_int(wanted.get("bytes")) if isinstance(wanted, dict) else None
+    if number and found_bytes and number != found_bytes:
+        return True
+    for key, have in (("serial", found_serial), ("wwn", found_wwn)):
+        wanted_id = wanted.get(key) if isinstance(wanted, dict) else ""
+        if wanted_id and have != wanted_id:
+            return True
+    return False
 
 
 def assert_disk_matches(data, lsblk_payload):
@@ -746,6 +448,8 @@ def assert_disk_matches(data, lsblk_payload):
         raise Refuse("That disk is not on this computer. Nothing was erased.")
     shown = display_name(found.get("model"), device)
     if shown != data["disk"] and data["disk"] != device:
+        raise Refuse("The selected disk does not match. Nothing was erased.")
+    if _identity_mismatch(data, disk_id(found.get("serial")), disk_id(found.get("wwn")), disk_bytes(found.get("size"))):
         raise Refuse("The selected disk does not match. Nothing was erased.")
 
 
@@ -769,6 +473,8 @@ def assert_games_matches(data, lsblk_payload):
         real = found.get("bytes") or 0
         if real and plan["osGb"] + plan["gamesGb"] > (real // (1024 ** 3)) - OVERHEAD_GB:
             raise Refuse("Those sizes do not fit on the selected drive. Nothing was erased.")
+        if _identity_mismatch(data, found.get("serial") or "", found.get("wwn") or "", found.get("bytes") or 0):
+            raise Refuse("The selected disk does not match. Nothing was erased.")
         return
     if plan["device"] in live_disk_names(blob):
         raise Refuse("That disk is the live USB. Nothing was erased.")
@@ -776,6 +482,8 @@ def assert_games_matches(data, lsblk_payload):
     if found is None:
         raise Refuse("That games drive is not on this computer. Nothing was erased.")
     if found["name"] != plan["disk"] and plan["disk"] != plan["device"]:
+        raise Refuse("The games drive does not match. Nothing was erased.")
+    if _identity_mismatch(plan, found.get("serial") or "", found.get("wwn") or "", found.get("bytes") or 0):
         raise Refuse("The games drive does not match. Nothing was erased.")
     if found["windows"] and not plan.get("confirmed"):
         raise Refuse("The Windows drive stays. Nothing was erased.")
@@ -802,6 +510,8 @@ def assert_wipe_matches(data, lsblk_payload):
         if found is None:
             raise Refuse("That disk is not on this computer. Nothing was erased.")
         if found["name"] != item["disk"] and item["disk"] != item["device"]:
+            raise Refuse("The selected disk does not match. Nothing was erased.")
+        if _identity_mismatch(item, found.get("serial") or "", found.get("wwn") or "", found.get("bytes") or 0):
             raise Refuse("The selected disk does not match. Nothing was erased.")
 
 
@@ -6070,7 +5780,7 @@ def current_lsblk():
     import subprocess
 
     result = subprocess.run(
-        ["lsblk", "-J", "-b", "-o", "NAME,SIZE,MODEL,TYPE,FSTYPE,LABEL,UUID,MOUNTPOINTS,PKNAME"],
+        ["lsblk", "-J", "-b", "-o", "NAME,SIZE,MODEL,SERIAL,WWN,TYPE,FSTYPE,LABEL,UUID,MOUNTPOINTS,PKNAME"],
         check=True,
         capture_output=True,
         text=True,
@@ -6079,10 +5789,6 @@ def current_lsblk():
 
 
 def self_check():
-    defaults = """ostreecontainer --url=example:latest --transport=containers-storage --no-signature-verification
-user --name=bazzite --password=bazzite --plaintext --groups=wheel
-%include /usr/share/anaconda/post-scripts/install-configure-upgrade.ks
-"""
     choices = {
         "disk": "Samsung SSD 990 PRO",
         "device": "nvme0n1",
@@ -6095,57 +5801,23 @@ user --name=bazzite --password=bazzite --plaintext --groups=wheel
     }
     payload = base64.b64encode(json.dumps(choices).encode()).decode()
     data, text = load_choices(payload)
-    kick = render_kickstart(data, text, defaults)
-    for needle in (
-        "ignoredisk --only-use=nvme0n1",
-        "clearpart --all --initlabel --disklabel=gpt --drives=nvme0n1",
-        "user --name=alex --groups=wheel --lock",
-        "passwd -d",
-        "ostreecontainer --url=example:latest",
-        '"password": true',
-        "[Autologin]",
-        "Session=plasma",
-        "Desktop/wasd-complete.desktop",
-        "/games/launchers",
-        "/games/battlenet",
-        'chown "$target_user:$target_user" /games',
-        "Name=Completing the install",
-        "Icon=wasd-logo",
-        "/usr/libexec/wasd-apply-choices",
-        "--no-mark",
-        "The look choices were saved. The first boot will apply them.",
-        "/usr/libexec/wasd-windows-boot --root /mnt/sysimage --skip nvme0n1",
+    if data["device"] != "nvme0n1" or data["user"] != "alex" or data["password"] is not True:
+        raise SystemExit("the install choice was changed")
+    if games_plan(data, data["device"]) != {"mode": "off"}:
+        raise SystemExit("an install without games planned a games drive")
+    if "not-stored" in text or "passphrase" in text or "wpakey" in text:
+        raise SystemExit("the choice kept a secret")
+    early = dict(choices)
+    early["games"] = {"mode": "format", "device": "nvme1n1", "disk": "WD Black", "confirmed": True}
+    early_data, _early_text = load_choices(json.dumps(early))
+    early_plan = games_plan(early_data, early_data["device"])
+    if (
+        early_plan["mode"] != "format"
+        or early_plan["device"] != "nvme1n1"
+        or early_plan["part"] != "nvme1n1p1"
+        or early_plan["confirmed"] is not True
     ):
-        if needle not in kick:
-            raise SystemExit(f"kickstart missing {needle}")
-    if "icons/knight.jpg" not in kick:
-        raise SystemExit("kickstart missed the account picture")
-    if "autopart --type=btrfs" not in kick or "part /games" in kick:
-        raise SystemExit("the default install changed the disk layout")
-    if "system-connections" not in kick or "${deployment}" not in kick or "chmod 0600 {}" not in kick:
-        raise SystemExit("the network copy was wrong")
-    if "wpakey" in kick or "passphrase" in kick:
-        raise SystemExit("the network copy was wrong")
-    if "name=bazzite" in kick or "--password" in kick or "password=bazzite" in kick:
-        raise SystemExit("kickstart kept a password or the default account")
-    if "universalblue" in kick:
-        raise SystemExit("kickstart stored the enrollment password")
-    if "grub2-mkconfig" in kick or "os-prober" in kick:
-        raise SystemExit("the windows menu rewrites the bootloader")
-    formatted = dict(choices)
-    formatted["games"] = {"mode": "format", "device": "nvme1n1", "disk": "WD Black", "confirmed": True}
-    format_data, format_text = load_choices(json.dumps(formatted))
-    format_kick = render_kickstart(format_data, format_text, defaults)
-    if "--skip nvme0n1 --skip nvme1n1" not in format_kick:
-        raise SystemExit("a formatted games drive stayed eligible for the windows menu")
-    empty = dict(choices)
-    empty["avatar"] = ""
-    empty_data, empty_text = load_choices(json.dumps(empty))
-    empty_kick = render_kickstart(empty_data, empty_text, defaults)
-    if "icons/knight.jpg" in empty_kick or '[ -n "" ]' not in empty_kick:
-        raise SystemExit("an empty account picture was still installed")
-    if "not-stored" in kick:
-        raise SystemExit("kickstart kept a secret")
+        raise SystemExit("a formatted games drive was not planned")
     try:
         load_choices(json.dumps({"password": "secret", "user": "alex", "device": "nvme0n1", "hostname": "wasd", "avatar": "knight.jpg", "disk": "Disk"}))
     except Refuse:
@@ -6155,8 +5827,7 @@ user --name=bazzite --password=bazzite --plaintext --groups=wheel
     saved_net = dict(choices)
     saved_net["wifi"] = {"ssid": "Home", "security": "WPA2", "hidden": False}
     net_data, net_text = load_choices(json.dumps(saved_net))
-    net_kick = render_kickstart(net_data, net_text, defaults)
-    if '"ssid": "Home"' not in net_kick or '"security": "WPA2"' not in net_kick:
+    if '"ssid": "Home"' not in net_text or '"security": "WPA2"' not in net_text:
         raise SystemExit("the saved network was not kept")
     if "passphrase" in net_text or "wpakey" in net_text or '"psk"' in net_text:
         raise SystemExit("the saved network kept a passphrase")
@@ -6187,8 +5858,7 @@ user --name=bazzite --password=bazzite --plaintext --groups=wheel
         "dns": "1.1.1.1",
     }
     tcp_data, tcp_text = load_choices(json.dumps(saved_tcp))
-    tcp_kick = render_kickstart(tcp_data, tcp_text, defaults)
-    if '"interface": "enp4s0"' not in tcp_kick or '"address": "192.168.1.20"' not in tcp_kick:
+    if '"interface": "enp4s0"' not in tcp_text or '"address": "192.168.1.20"' not in tcp_text:
         raise SystemExit("the saved address was not kept")
     if "passphrase" in tcp_text or "wpakey" in tcp_text or '"psk"' in tcp_text:
         raise SystemExit("the saved address kept a passphrase")
@@ -6220,6 +5890,46 @@ user --name=bazzite --password=bazzite --plaintext --groups=wheel
         ]
     }
     assert_disk_matches(data, lsblk)
+    twin = {
+        "blockdevices": [
+            {"name": "nvme0n1", "type": "disk", "size": 2_000_000_000_000, "model": "Samsung SSD 990 PRO", "serial": "AAA", "wwn": "wwn-aaa"},
+            {"name": "nvme1n1", "type": "disk", "size": 1_000_000_000_000, "model": "Samsung SSD 990 PRO", "serial": "BBB", "wwn": "wwn-bbb"},
+        ]
+    }
+    named = dict(choices)
+    named["serial"] = "AAA"
+    named["wwn"] = "wwn-aaa"
+    named["bytes"] = 2_000_000_000_000
+    assert_disk_matches(named, twin)
+    swapped = dict(named)
+    swapped["serial"] = "BBB"
+    try:
+        assert_disk_matches(swapped, twin)
+    except Refuse:
+        pass
+    else:
+        raise SystemExit("a disk with the same name and a different serial was accepted")
+    sized = dict(choices)
+    sized["bytes"] = 1_000_000_000_000
+    try:
+        assert_disk_matches(sized, twin)
+    except Refuse:
+        pass
+    else:
+        raise SystemExit("a disk with the same name and a different size was accepted")
+    try:
+        bad_id = dict(choices)
+        bad_id["serial"] = "has space"
+        load_choices(json.dumps(bad_id))
+    except Refuse:
+        pass
+    else:
+        raise SystemExit("a disk serial was accepted")
+    blank_id = dict(choices)
+    blank_id["serial"] = ""
+    blank_id["wwn"] = ""
+    blank_id["bytes"] = 0
+    load_choices(json.dumps(blank_id))
     bad = dict(choices)
     bad["device"] = "sda"
     bad["disk"] = "Live USB"
@@ -6250,11 +5960,9 @@ user --name=bazzite --password=bazzite --plaintext --groups=wheel
     split = dict(choices)
     split["games"] = {"mode": "split", "osGb": 128, "gamesGb": 1730, "bytes": 2_000_000_000_000}
     split_data, split_text = load_choices(json.dumps(split))
-    split_kick = render_kickstart(split_data, split_text, defaults)
-    if "autopart" in split_kick or "part /games" not in split_kick or "--label=games" not in split_kick:
-        raise SystemExit("the split install did not keep the games space")
-    if "--size=131072" not in split_kick or "reqpart --add-boot" not in split_kick:
-        raise SystemExit("the split install missed the WASD size")
+    split_plan = games_plan(split_data, split_data["device"])
+    if split_plan != {"mode": "split", "osGb": 128, "gamesGb": 1730}:
+        raise SystemExit(f"the split install did not keep the games space {split_plan}")
     keep = dict(choices)
     keep["games"] = {
         "mode": "keep",
@@ -6265,15 +5973,15 @@ user --name=bazzite --password=bazzite --plaintext --groups=wheel
         "uuid": "12345678-1234-1234-1234-123456789abc",
     }
     keep_data, keep_text = load_choices(json.dumps(keep))
-    keep_kick = render_kickstart(keep_data, keep_text, defaults)
-    if "mkfs" in keep_kick or "12345678-1234-1234-1234-123456789abc" not in keep_kick or "ntfs3" not in keep_kick:
-        raise SystemExit("keeping a games drive formatted it")
-    if "autopart --type=btrfs" not in keep_kick or "ignoredisk --only-use=nvme0n1" not in keep_kick:
-        raise SystemExit("keeping a games drive changed the WASD disk")
-    if "part /games" in keep_kick or "clearpart" not in keep_kick.split("ignoredisk --only-use=nvme0n1", 1)[-1]:
-        raise SystemExit("keeping a games drive partitioned the wrong disk")
-    if "SteamLibrary" not in keep_kick:
-        raise SystemExit("a kept drive without a library did not prepare Steam")
+    keep_plan = games_plan(keep_data, keep_data["device"])
+    if (
+        keep_plan["mode"] != "keep"
+        or keep_plan["device"] != "nvme1n1"
+        or keep_plan["fstype"] != "ntfs3"
+        or keep_plan["uuid"] != "12345678-1234-1234-1234-123456789abc"
+        or "libraries" in keep_plan
+    ):
+        raise SystemExit(f"keeping a games drive formatted it {keep_plan}")
     try:
         games_plan(
             {
@@ -6299,24 +6007,28 @@ user --name=bazzite --password=bazzite --plaintext --groups=wheel
     library_data, library_text = load_choices(json.dumps(library_keep))
     if library_data["games"]["libraries"] != ["Program Files (x86)/Steam", "."]:
         raise SystemExit(f"library paths were changed {library_data['games']}")
-    library_kick = render_kickstart(library_data, library_text, defaults)
-    if "12345678-1234-1234-1234-123456789abc" not in library_kick or "ntfs3" not in library_kick:
-        raise SystemExit("a Windows library was not mounted")
-    if "SteamLibrary" in library_kick or "mkfs" in library_kick:
-        raise SystemExit("a Windows library was given a new Steam folder")
-    if 'chown "$target_user:$target_user" /games' in library_kick:
-        raise SystemExit("a Windows library was given to the new account")
+    library_plan = games_plan(library_data, library_data["device"])
+    if (
+        library_plan["mode"] != "keep"
+        or library_plan["fstype"] != "ntfs3"
+        or library_plan["uuid"] != "12345678-1234-1234-1234-123456789abc"
+        or library_plan.get("libraries") != ["Program Files (x86)/Steam", "."]
+    ):
+        raise SystemExit(f"a Windows library was changed {library_plan}")
     formatted = dict(choices)
     formatted["games"] = {"mode": "format", "device": "nvme3n1", "disk": "Empty Shelf"}
     format_data, format_text = load_choices(json.dumps(formatted))
-    format_kick = render_kickstart(format_data, format_text, defaults)
-    if "mkfs.btrfs -f -K -L games" not in format_kick or "/dev/$part" not in format_kick:
-        raise SystemExit("an empty games drive was not formatted")
-    if "autopart --type=btrfs" not in format_kick or "part /games" in format_kick:
+    format_plan = games_plan(format_data, format_data["device"])
+    if format_plan["mode"] != "format" or format_plan["device"] != "nvme3n1" or format_plan["part"] != "nvme3n1p1":
+        raise SystemExit(f"an empty games drive was not planned {format_plan}")
+    wipe, _argv, _script, mkfs = format_commands(format_data["device"], format_plan["device"])
+    if wipe != ["wipefs", "-a", "/dev/nvme3n1"] or mkfs != ["mkfs.btrfs", "-f", "-K", "-L", "games", "/dev/nvme3n1p1"]:
+        raise SystemExit(f"an empty games drive was not formatted {wipe} {mkfs}")
+    if mentions(wipe + mkfs, format_data["device"]):
         raise SystemExit("formatting a games drive changed the WASD disk")
-    for kick_text in (kick, split_kick, keep_kick, format_kick):
-        if "wpakey" in kick_text or "passphrase" in kick_text or "${deployment}" not in kick_text:
-            raise SystemExit("a games kickstart was wrong")
+    for saved in (text, split_text, keep_text, format_text):
+        if "wpakey" in saved or "passphrase" in saved:
+            raise SystemExit("a games choice kept a passphrase")
     games_lsblk = {
         "blockdevices": [
             {
@@ -6386,11 +6098,12 @@ user --name=bazzite --password=bazzite --plaintext --groups=wheel
         "confirmed": True,
     }
     assert_games_matches(forced, games_lsblk)
-    forced_kick = render_kickstart(forced, json.dumps(forced), defaults)
-    if "dev=nvme2n1" not in forced_kick or "mkfs.btrfs -f -K -L games" not in forced_kick:
+    forced_plan = games_plan(forced, forced["device"])
+    if forced_plan["mode"] != "format" or forced_plan["device"] != "nvme2n1" or forced_plan["confirmed"] is not True:
+        raise SystemExit(f"a confirmed Windows games wipe was not planned {forced_plan}")
+    forced_wipe, _, _, forced_mkfs = format_commands(forced["device"], forced_plan["device"])
+    if forced_wipe[-1] != "/dev/nvme2n1" or forced_mkfs[0] != "mkfs.btrfs" or mentions(forced_wipe + forced_mkfs, "nvme0n1"):
         raise SystemExit("a confirmed Windows games wipe was not formatted")
-    if "ignoredisk --only-use=nvme0n1" not in forced_kick:
-        raise SystemExit("a games wipe moved the WASD disk")
     windows_keep_blob = json.loads(json.dumps(games_lsblk))
     windows_keep_blob["blockdevices"][3]["children"] = [{
         "name": "nvme2n1p3",
@@ -6411,20 +6124,15 @@ user --name=bazzite --password=bazzite --plaintext --groups=wheel
         "confirmed": True,
     }
     assert_games_matches(kept, windows_keep_blob)
-    kept_kick = render_kickstart(kept, json.dumps(kept), defaults)
-    if "ntfs3" not in kept_kick or "mkfs.btrfs" in kept_kick:
-        raise SystemExit("a confirmed Windows games drive was formatted")
+    kept_plan = games_plan(kept, kept["device"])
+    if kept_plan["mode"] != "keep" or kept_plan["fstype"] != "ntfs3":
+        raise SystemExit(f"a confirmed Windows games drive was formatted {kept_plan}")
     emptied = dict(choices)
     emptied["wipe"] = [{"device": "nvme3n1", "disk": "Empty Shelf", "confirmed": True}]
     assert_wipe_matches(emptied, games_lsblk)
-    empty_kick = render_kickstart(emptied, json.dumps(emptied), defaults)
-    if 'wipefs -a "/dev/nvme3n1"' not in empty_kick or "wasd-wipe.log" not in empty_kick:
-        raise SystemExit("a leave-empty wipe did not erase the drive")
-    wipe_tail = empty_kick.split("wasd-wipe.log", 1)[-1]
-    if "mkfs.btrfs" in wipe_tail or "/games" in wipe_tail:
-        raise SystemExit("a leave-empty wipe was used for games")
-    if "ignoredisk --only-use=nvme0n1" not in empty_kick:
-        raise SystemExit("leaving a drive empty changed the WASD disk")
+    empty_plans = wipe_plan(emptied, "nvme0n1", "")
+    if empty_plans != [{"device": "nvme3n1", "disk": "Empty Shelf"}]:
+        raise SystemExit(f"a leave-empty wipe did not name the drive {empty_plans}")
     try:
         wipe_plan(dict(emptied, wipe=[{"device": "nvme0n1", "disk": "Samsung SSD 990 PRO", "confirmed": True}]), "nvme0n1", "")
     except Refuse:
@@ -6471,9 +6179,6 @@ user --name=bazzite --password=bazzite --plaintext --groups=wheel
         pass
     else:
         raise SystemExit("an unknown launcher was accepted")
-    kick_path = install_kickstart_path()
-    if kick_path.name != "wasd-install.ks" or kick_path.parent == Path("/run"):
-        raise SystemExit(f"kickstart path {kick_path}")
     check_install_source()
     check_writer()
     check_copy_progress()
@@ -6659,20 +6364,6 @@ def check_home_copy():
         raise SystemExit("a Windows games drive offered to restore the home")
 
 
-def install_kickstart_path():
-    """A file the live user can write. --render still prints a kickstart.
-
-    /run itself is not writable by the live user. The disk writer does not
-    read this file and does not call liveinst.
-    """
-    runtime = os.environ.get("XDG_RUNTIME_DIR")
-    if runtime:
-        directory = Path(runtime)
-        if directory.is_dir() and os.access(directory, os.W_OK):
-            return directory / "wasd-install.ks"
-    return Path("/tmp/wasd-install.ks")
-
-
 def install(payload, defaults_path, status_id):
     """Copy WASD onto the selected disk and set up the account.
 
@@ -6734,24 +6425,14 @@ def install(payload, defaults_path, status_id):
 
 def main():
     parser = argparse.ArgumentParser(description="WASD Install onto the selected disk")
-    parser.add_argument("--render", action="store_true", help="Print the kickstart and do not install")
     parser.add_argument("--install", action="store_true", help="Start the install on a live USB")
-    parser.add_argument("--self-check", action="store_true", help="Check the kickstart rules without a disk")
+    parser.add_argument("--self-check", action="store_true", help="Check the install rules without a disk")
     parser.add_argument("--defaults", default="/usr/share/anaconda/interactive-defaults.ks")
     parser.add_argument("--status-id", default="", help="Id the window uses to match status lines")
     parser.add_argument("payload", nargs="?", help="Choice JSON, or its base64")
     args = parser.parse_args()
     if args.self_check:
         self_check()
-        return 0
-    if args.render:
-        try:
-            data, text = load_choices(args.payload or "")
-            kick = render_kickstart(data, text, read_defaults(args.defaults))
-        except Refuse as exc:
-            print(str(exc), file=sys.stderr)
-            return 1
-        sys.stdout.write(kick)
         return 0
     if not args.install:
         print("Nothing was erased.", file=sys.stderr)

@@ -619,10 +619,8 @@ def connect_saved_main():
         print(exc, file=sys.stderr)
         return 1
     passphrase = ""
-    marker = Path(os.environ.get("WASD_WIFI_MARK", "/etc/wasd/wifi-set"))
-    marker.parent.mkdir(parents=True, exist_ok=True)
-    marker.write_text(ssid + "\n")
-    os.chmod(marker, 0o644)
+    if _write_wifi_marker(ssid + "\n") != 0:
+        return 1
     return 0
 
 
@@ -638,10 +636,38 @@ def skip_saved_main():
     if saved is None:
         print("No network was saved.", file=sys.stderr)
         return 1
-    marker = Path(os.environ.get("WASD_WIFI_MARK", "/etc/wasd/wifi-set"))
-    marker.parent.mkdir(parents=True, exist_ok=True)
-    marker.write_text("skipped\n")
-    os.chmod(marker, 0o644)
+    return _write_wifi_marker("skipped\n")
+
+
+def _wifi_marker():
+    return Path(os.environ.get("WASD_WIFI_MARK", "/etc/wasd/wifi-set"))
+
+
+def _write_wifi_marker(text):
+    path = _wifi_marker()
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        pass
+    else:
+        print("That network was already chosen.", file=sys.stderr)
+        return 1
+    import importlib.machinery
+    import importlib.util
+
+    helper = Path("/usr/libexec/wasd-safe-write")
+    if not helper.is_file():
+        helper = Path(__file__).resolve().parents[1] / "system_files/usr/libexec/wasd-safe-write"
+    loader = importlib.machinery.SourceFileLoader("wasd_safe_write", str(helper))
+    spec = importlib.util.spec_from_loader("wasd_safe_write", loader)
+    safe = importlib.util.module_from_spec(spec)
+    loader.exec_module(safe)
+    try:
+        root = None if str(path).startswith(("/etc/", "/var/lib/", "/usr/", "/run/")) else path.parent
+        safe.write_exclusive(path, text.encode(), home=root)
+    except safe.SafeWriteError:
+        print("That network was already chosen.", file=sys.stderr)
+        return 1
     return 0
 
 
@@ -979,6 +1005,8 @@ def self_check():
     try:
         if skip_saved_main() != 0:
             raise SystemExit("skip did not record the choice")
+        if skip_saved_main() == 0:
+            raise SystemExit("the network marker was written twice")
     finally:
         os.environ.pop("PKEXEC_UID", None)
     skipped = (tmp / "wifi-set").read_text()

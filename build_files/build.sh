@@ -10,6 +10,14 @@ bash /usr/lib/dracut/modules.d/90wasd-plymouth/module-setup.sh --self-check
 grep -qxF 'kargs = ["sysctl.kernel.kexec_load_disabled=1", "lockdown=integrity", "intel_iommu=on"]' \
     /usr/lib/bootc/kargs.d/10-kexec.toml
 
+# Writes stay on the directory file descriptor. The warning names the
+# Secure Boot key when lockdown is on and the key was not enrolled.
+/usr/libexec/wasd-safe-write --self-check
+/usr/libexec/wasd-mok-warn --self-check
+test -s /usr/lib/systemd/system/wasd-mok-warn.service
+test -s /usr/lib/systemd/user/wasd-mok-warn.service
+test -L /usr/lib/systemd/user/graphical-session.target.wants/wasd-mok-warn.service
+
 # A reused process ID in the keybox lock stops the wallet from opening.
 test -x /usr/libexec/wasd-keybox-lock
 /usr/libexec/wasd-keybox-lock --self-check
@@ -193,6 +201,7 @@ install -m 0644 /ctx/wasd-install/boottitle.py /usr/libexec/boottitle.py
 install -d /usr/lib/systemd/system/multi-user.target.wants
 install -d /usr/lib/systemd/system/ostree-finalize-staged.service.wants
 ln -sfn ../wasd-windows-boot.service /usr/lib/systemd/system/multi-user.target.wants/wasd-windows-boot.service
+ln -sfn ../wasd-mok-warn.service /usr/lib/systemd/system/multi-user.target.wants/wasd-mok-warn.service
 ln -sfn ../wasd-boot-title.service /usr/lib/systemd/system/multi-user.target.wants/wasd-boot-title.service
 ln -sfn ../wasd-boot-title-finalize.service /usr/lib/systemd/system/ostree-finalize-staged.service.wants/wasd-boot-title-finalize.service
 install -m 0755 /ctx/wasd-install/complete.py /usr/bin/wasd-complete
@@ -732,6 +741,8 @@ if 'const order = ["general", "games", "emulators", "launchers", "agents"]' not 
     raise SystemExit("Next does not walk Games and Emulators")
 if "gameOn[gameNames[g]]" not in qml or "emulatorOn[emulatorNames[e]]" not in qml:
     raise SystemExit("checked games and emulators are not installed")
+if "games[gameNames[g]] = true" not in qml or "emulators[emulatorNames[emu]] = false" not in qml:
+    raise SystemExit("games and emulators do not start as offered")
 PY
 test -s /usr/libexec/launchers.py
 test -s /usr/share/polkit-1/actions/org.wasd.look.policy
@@ -794,6 +805,7 @@ test -x /usr/libexec/wasd-webapp
 test -x /usr/libexec/wasd-windows-boot
 test -s /usr/lib/systemd/system/wasd-windows-boot.service
 test -L /usr/lib/systemd/system/multi-user.target.wants/wasd-windows-boot.service
+test -L /usr/lib/systemd/system/multi-user.target.wants/wasd-mok-warn.service
 test -x /usr/libexec/wasd-boot-title
 test -s /usr/libexec/boottitle.py
 test -s /usr/lib/systemd/system/wasd-boot-title.service
@@ -1160,6 +1172,13 @@ CLEAR_FILES = (
     "/usr/libexec/wasd-keybox-lock",
     "/usr/lib/systemd/user/wasd-keybox-lock.service",
     "/usr/lib/systemd/user/graphical-session-pre.target.wants/wasd-keybox-lock.service",
+    # The graphics-driver key warning. It does not change the kernel command line.
+    "/usr/libexec/wasd-safe-write",
+    "/usr/libexec/wasd-mok-warn",
+    "/usr/lib/systemd/system/wasd-mok-warn.service",
+    "/usr/lib/systemd/system/multi-user.target.wants/wasd-mok-warn.service",
+    "/usr/lib/systemd/user/wasd-mok-warn.service",
+    "/usr/lib/systemd/user/graphical-session.target.wants/wasd-mok-warn.service",
     # The Linux Epic games use umu. The wants entry is a symlink.
     "/usr/lib/systemd/user/wasd-epic-proton.service",
     "/usr/lib/systemd/user/graphical-session.target.wants/wasd-epic-proton.service",

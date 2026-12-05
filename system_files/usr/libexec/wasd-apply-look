@@ -67,30 +67,45 @@ apply_avatar() {
         echo "The user picture was not changed." >&2
         return 1
     fi
-    install -d -m 0755 /var/lib/AccountsService/icons /var/lib/AccountsService/users
     dest=/var/lib/AccountsService/icons/$user
     face=$home/.face
     users=/var/lib/AccountsService/users/$user
+    src=
     if [[ -n $avatar ]]; then
         src=${root}/icons/${avatar}
-        if [[ ! -f $src ]]; then
+        if [[ ! -f $src || -L $src ]]; then
             echo "That picture is not installed." >&2
             return 1
         fi
-        install -m 0644 "$src" "$dest"
-        install -m 0644 "$src" "$face"
-        chown "$user:$user" "$face"
-        rm -f "$home/.face.icon"
-    else
-        rm -f "$dest" "$face" "$home/.face.icon"
     fi
-    python3 - "$users" "$user" "$avatar" << 'PY'
+    python3 - "$users" "$user" "$avatar" "$dest" "$face" "$src" "$home" "$uid" << 'PY'
+import importlib.machinery
+import importlib.util
+import json
+import pwd
 import sys
-from pathlib import Path
-path, user, avatar = sys.argv[1:]
+
+users, user, avatar, dest, face, src, home, uid = sys.argv[1:]
+loader = importlib.machinery.SourceFileLoader("wasd_safe_write", "/usr/libexec/wasd-safe-write")
+spec = importlib.util.spec_from_loader("wasd_safe_write", loader)
+safe = importlib.util.module_from_spec(spec)
+loader.exec_module(safe)
+record = pwd.getpwnam(user)
+if record.pw_uid != int(uid) or record.pw_uid == 0:
+    raise SystemExit("The user picture was not changed.")
 icon = f"/var/lib/AccountsService/icons/{user}" if avatar else ""
-file = Path(path)
-text = file.read_text() if file.is_file() else ""
+try:
+    if avatar:
+        safe.copy_file(src, dest)
+        safe.copy_file(src, face, uid=record.pw_uid, gid=record.pw_gid, home=home)
+        safe.unlink_name(face + ".icon", home=home)
+    else:
+        safe.unlink_name(dest)
+        safe.unlink_name(face, home=home)
+        safe.unlink_name(face + ".icon", home=home)
+    text = safe.read_text(users)
+except safe.SafeWriteError:
+    raise SystemExit("The user picture was not changed.") from None
 out = []
 saw_user = False
 in_user = False
@@ -120,42 +135,52 @@ if not saw_user:
     out.append("SystemAccount=false")
 if icon and not inserted:
     out.append(f"Icon={icon}")
-file.write_text("\n".join(out).rstrip() + "\n")
-PY
-    chmod 0644 "$users"
-    if [[ -f /etc/wasd/choices.json ]]; then
-        python3 - "$avatar" << 'PY'
-import json
-import sys
-from pathlib import Path
-path = Path("/etc/wasd/choices.json")
 try:
-    data = json.loads(path.read_text())
-except (OSError, json.JSONDecodeError):
-    raise SystemExit(0)
-if isinstance(data, dict):
-    data["avatar"] = sys.argv[1]
-    path.write_text(json.dumps(data, indent=2) + "\n")
+    safe.write_bytes(users, ("\n".join(out).rstrip() + "\n").encode())
+except safe.SafeWriteError:
+    raise SystemExit("The user picture was not changed.") from None
+choices = "/etc/wasd/choices.json"
+try:
+    raw = safe.read_text(choices)
+except safe.SafeWriteError as exc:
+    if "missing" in str(exc):
+        raw = ""
+    else:
+        raise SystemExit("The user picture was not changed.") from None
+if raw:
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        data = None
+    if isinstance(data, dict):
+        data["avatar"] = avatar
+        try:
+            safe.write_bytes(choices, (json.dumps(data, indent=2) + "\n").encode())
+        except safe.SafeWriteError:
+            raise SystemExit("The user picture was not changed.") from None
 PY
-    fi
 }
 
 write_lock_image() {
-    local dest=$1 url=$2 owner=${3-}
-    local dir
-    dir=$(dirname "$dest")
-    if [[ -n $owner ]]; then
-        if [[ ! -d $dir ]]; then
-            install -d -m 0755 -o "$owner" -g "$owner" "$dir"
-        fi
-    else
-        install -d -m 0755 "$dir"
-    fi
-    python3 - "$dest" "$url" << 'PY'
+    local dest=$1 url=$2 owner=${3-} home=${4-}
+    python3 - "$dest" "$url" "$owner" "$home" << 'PY'
+import importlib.machinery
+import importlib.util
+import pwd
 import sys
-from pathlib import Path
 
-dest, url = sys.argv[1], sys.argv[2]
+dest, url, owner, home = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
+loader = importlib.machinery.SourceFileLoader("wasd_safe_write", "/usr/libexec/wasd-safe-write")
+spec = importlib.util.spec_from_loader("wasd_safe_write", loader)
+safe = importlib.util.module_from_spec(spec)
+loader.exec_module(safe)
+uid = gid = None
+home_root = home or None
+if owner:
+    record = pwd.getpwnam(owner)
+    if record.pw_uid == 0 or not home_root:
+        raise SystemExit("The lock picture was not saved.")
+    uid, gid = record.pw_uid, record.pw_gid
 
 def set_group(text, header, updates):
     lines = text.splitlines()
@@ -190,20 +215,18 @@ def set_group(text, header, updates):
             body.append(prefix + value)
     return "\n".join(lines[: start + 1] + body + lines[end:]).rstrip() + "\n"
 
-path = Path(dest)
-text = path.read_text() if path.is_file() else ""
-text = set_group(text, "[Greeter]", {"WallpaperPlugin": "org.kde.image"})
-text = set_group(
-    text,
-    "[Greeter][Wallpaper][org.kde.image][General]",
-    {"Image": url, "PreviewImage": url},
-)
-path.write_text(text)
+try:
+    text = safe.read_text(dest, home=home_root)
+    text = set_group(text, "[Greeter]", {"WallpaperPlugin": "org.kde.image"})
+    text = set_group(
+        text,
+        "[Greeter][Wallpaper][org.kde.image][General]",
+        {"Image": url, "PreviewImage": url},
+    )
+    safe.write_bytes(dest, text.encode(), uid=uid, gid=gid, home=home_root)
+except safe.SafeWriteError:
+    raise SystemExit("The lock picture was not saved.")
 PY
-    chmod 0644 "$dest"
-    if [[ -n $owner ]]; then
-        chown "$owner:$owner" "$dest"
-    fi
 }
 
 rebuild_loading() {
@@ -413,26 +436,37 @@ case ${loading_src##*.} in
 esac
 printf '%s\n' "$loading" > /etc/wasd/loading-name
 chmod 0644 /etc/wasd/loading-name
-if [[ -f /etc/wasd/choices.json ]]; then
-    python3 - "$loading" "$login" << 'PY'
+python3 - "$loading" "$login" << 'PY'
+import importlib.machinery
+import importlib.util
 import json
 import sys
-from pathlib import Path
 
 loading, login = sys.argv[1], sys.argv[2]
-path = Path("/etc/wasd/choices.json")
+loader = importlib.machinery.SourceFileLoader("wasd_safe_write", "/usr/libexec/wasd-safe-write")
+spec = importlib.util.spec_from_loader("wasd_safe_write", loader)
+safe = importlib.util.module_from_spec(spec)
+loader.exec_module(safe)
+path = "/etc/wasd/choices.json"
 try:
-    data = json.loads(path.read_text())
-except (OSError, json.JSONDecodeError):
+    raw = safe.read_text(path)
+except safe.SafeWriteError:
+    raise SystemExit(0)
+if not raw:
+    raise SystemExit(0)
+try:
+    data = json.loads(raw)
+except json.JSONDecodeError:
     raise SystemExit(0)
 if not isinstance(data, dict):
     raise SystemExit(0)
 data["loading"] = loading
 data["login"] = login
-path.write_text(json.dumps(data, indent=2) + "\n")
+try:
+    safe.write_bytes(path, (json.dumps(data, indent=2) + "\n").encode())
+except safe.SafeWriteError:
+    raise SystemExit("The picture choice was not saved.")
 PY
-    chmod 0644 /etc/wasd/choices.json
-fi
 
 tmp=$(mktemp)
 trap 'rm -f "$tmp"' EXIT
@@ -462,7 +496,7 @@ if [[ $lock_uid =~ ^[0-9]+$ && $lock_uid != 0 ]]; then
     if [[ $lock_user =~ ^[a-z][a-z0-9-]{0,31}$ ]]; then
         lock_home=$(getent passwd "$lock_user" | cut -d: -f6 || true)
         if [[ -n $lock_home && $lock_home == /* && -d $lock_home ]]; then
-            write_lock_image "$lock_home/.config/kscreenlockerrc" "$url" "$lock_user"
+            write_lock_image "$lock_home/.config/kscreenlockerrc" "$url" "$lock_user" "$lock_home"
         fi
     fi
 fi

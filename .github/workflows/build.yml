@@ -38,14 +38,13 @@ env:
   # steps do not load a shell profile, so the wrapper has to be on PATH here.
   PATH: /home/wasd-builder/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
-# One build at a time. A second push waits. hardcore publishes the fast
-# download. normal publishes the default download. The repo is public, so
-# this does not run on pull requests.
-# Pushing this file starts another hardcore build of the same tree.
-# A cancelled run is started again by pushing this file.
-# Publish the Fortnite trailer Proton change. The last run was cancelled.
+# One build of a channel at a time. A second push of that channel waits.
+# A hardcore push does not cancel a waiting normal build. The builder is
+# one machine, so the two channels can be queued together. hardcore
+# publishes the fast download. normal publishes the default download.
+# The repo is public, so this does not run on pull requests.
 concurrency:
-  group: wasd-hammerite
+  group: wasd-hammerite-${{ github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -98,6 +97,10 @@ jobs:
             echo "The image channel is not normal or hardcore." >&2
             exit 1
           fi
+          if [[ ${GITHUB_EVENT_NAME} == workflow_dispatch && ${WASD_CHANNEL} != "${GITHUB_REF_NAME}" ]]; then
+            echo "A manual build has to use the channel of this branch." >&2
+            exit 1
+          fi
           echo "Building ${VARIANT} as ${IMAGE_NAME} (${WASD_CHANNEL})"
           echo "### ${WASD_CHANNEL}" >> "$GITHUB_STEP_SUMMARY"
           # normal also receives the latest tag below, so installs already
@@ -122,7 +125,7 @@ jobs:
           set -euo pipefail
           alias_tags="$(just generate-build-tags "$IMAGE_NAME" "$DEFAULT_TAG")"
           if [[ $WASD_CHANNEL == normal ]]; then
-            alias_tags="${alias_tags} latest latest-$(date -u +%Y%m%d)"
+            alias_tags="${alias_tags} latest"
           fi
           echo "Tags: ${alias_tags}"
           just tag-images "$IMAGE_NAME" "$DEFAULT_TAG" "$alias_tags"
@@ -147,7 +150,6 @@ jobs:
           echo "digest=${digest}" >> "$GITHUB_OUTPUT"
 
       - name: Sign the image
-        continue-on-error: true
         env:
           COSIGN_PRIVATE_KEY: ${{ secrets.SIGNING_SECRET }}
           # An empty password is a set variable. Unset makes cosign prompt and fail the job.
@@ -159,18 +161,11 @@ jobs:
             echo "SIGNING_SECRET is not set. The image was pushed unsigned."
             exit 0
           fi
-          # A failed download used to stop the job before the ISO. curl -f
-          # exits 22, and that happened before cosign ran.
-          if ! curl -fsSL -o "$RUNNER_TEMP/cosign" -L https://github.com/sigstore/cosign/releases/download/v3.1.2/cosign-linux-amd64; then
-            echo "Could not download cosign. Continuing with the ISO."
-            exit 0
-          fi
+          curl -fsSL -o "$RUNNER_TEMP/cosign" -L https://github.com/sigstore/cosign/releases/download/v3.1.2/cosign-linux-amd64
+          echo "f7622ed3cf22e55e1ae6377c080979ff77a22da9981c11df222a2e444991e7cf  $RUNNER_TEMP/cosign" | sha256sum -c -
           chmod +x "$RUNNER_TEMP/cosign"
           # Old bundle format, so rpm-ostree can verify a cosign 3 signature.
-          # Signing must not block the ISO. The image is already on GHCR.
-          if ! "$RUNNER_TEMP/cosign" sign -y --new-bundle-format=false --use-signing-config=false --key env://COSIGN_PRIVATE_KEY "${IMAGE_REGISTRY}/${IMAGE_NAME}@${DIGEST}"; then
-            echo "Signing failed. Continuing with the ISO."
-          fi
+          "$RUNNER_TEMP/cosign" sign -y --new-bundle-format=false --use-signing-config=false --key env://COSIGN_PRIVATE_KEY "${IMAGE_REGISTRY}/${IMAGE_NAME}@${DIGEST}"
 
       - name: Build the live system
         env:

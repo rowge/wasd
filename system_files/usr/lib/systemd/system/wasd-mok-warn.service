@@ -1,0 +1,12 @@
+[Unit]
+Description=Warn when the graphics driver key was not enrolled
+After=multi-user.target
+ConditionKernelCommandLine=lockdown=integrity
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/wasd-mok-warn
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

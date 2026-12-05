@@ -1,0 +1,376 @@
+#!/usr/bin/env python3
+"""Write a file without following a symlink under its directory.
+
+The home directory, /etc, /var/lib, /usr, and /run may be reached through a
+system symlink such as /home. A symlink inside that directory is refused.
+The write uses the directory file descriptor, then fchown on the new file.
+"""
+
+import errno
+import os
+import stat
+import sys
+from pathlib import Path
+
+TRUSTED = (Path("/etc"), Path("/var/lib"), Path("/usr"), Path("/run"))
+
+
+class SafeWriteError(OSError):
+    pass
+
+
+def _lexical(path):
+    text = os.path.abspath(str(path))
+    if not text.startswith("/"):
+        raise SafeWriteError("The path is not absolute.")
+    return Path(text)
+
+
+def _bad_part(part):
+    return part in {"", ".", ".."} or "/" in part or "\x00" in part
+
+
+def split_path(path, home=None):
+    """Return the trusted directory and the parts under it."""
+    raw = _lexical(path)
+    roots = []
+    if home is not None:
+        roots.append(_lexical(home))
+    roots.extend(TRUSTED)
+    for root in roots:
+        if raw == root:
+            raise SafeWriteError("That path is a directory.")
+        if root == raw or root in raw.parents:
+            relative = raw.relative_to(root)
+            parts = relative.parts
+            if not parts or any(_bad_part(part) for part in parts):
+                raise SafeWriteError("The path is not usable.")
+            return root, parts
+    raise SafeWriteError("That path is not writable here.")
+
+
+def open_root(root):
+    """Open a trusted directory. Its own final name must not be a symlink."""
+    try:
+        return os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    except OSError as exc:
+        raise SafeWriteError("That directory is a link.") from exc
+
+
+def _walk(rootfd, parts, create, mode, uid, gid):
+    fd = os.dup(rootfd)
+    try:
+        for part in parts:
+            try:
+                nxt = os.open(
+                    part,
+                    os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
+                    dir_fd=fd,
+                )
+            except FileNotFoundError:
+                if not create:
+                    raise SafeWriteError("That directory is missing.") from None
+                os.mkdir(part, mode, dir_fd=fd)
+                nxt = os.open(
+                    part,
+                    os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
+                    dir_fd=fd,
+                )
+                os.fchmod(nxt, mode)
+                if uid is not None:
+                    os.fchown(nxt, int(uid), int(gid if gid is not None else uid))
+            except OSError as exc:
+                raise SafeWriteError("A directory in that path is a link.") from exc
+            os.close(fd)
+            fd = nxt
+        return fd
+    except Exception:
+        os.close(fd)
+        raise
+
+
+def open_parent(path, home=None, create=False, mode=0o755, uid=None, gid=None):
+    root, parts = split_path(path, home)
+    rootfd = open_root(root)
+    try:
+        if len(parts) == 1:
+            return os.dup(rootfd), parts[0]
+        parent = _walk(rootfd, parts[:-1], create, mode, uid, gid)
+        return parent, parts[-1]
+    finally:
+        os.close(rootfd)
+
+
+def read_bytes(path, home=None, limit=8 * 1024 * 1024):
+    parent, name = open_parent(path, home)
+    try:
+        try:
+            info = os.lstat(name, dir_fd=parent)
+        except FileNotFoundError:
+            return b""
+        if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
+            raise SafeWriteError("That file is a link.")
+        if info.st_size > limit:
+            raise SafeWriteError("That file is too large.")
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=parent)
+        try:
+            return os.read(fd, limit)
+        finally:
+            os.close(fd)
+    finally:
+        os.close(parent)
+
+
+def read_text(path, home=None):
+    try:
+        return read_bytes(path, home).decode("utf-8")
+    except UnicodeError as exc:
+        raise SafeWriteError("That file is not text.") from exc
+
+
+def _finish(fd, data, mode, uid, gid):
+    view = bytes(data)
+    written = os.write(fd, view)
+    if written != len(view):
+        raise SafeWriteError("The file was not written.")
+    os.fchmod(fd, mode)
+    if uid is not None:
+        os.fchown(fd, int(uid), int(gid if gid is not None else uid))
+
+
+def write_bytes(path, data, mode=0o644, uid=None, gid=None, home=None):
+    """Replace a regular file. A symlink in the path is left untouched."""
+    if not isinstance(data, (bytes, bytearray)):
+        raise SafeWriteError("The file is empty.")
+    parent, name = open_parent(path, home, create=True, mode=0o755, uid=uid, gid=gid)
+    temporary = None
+    fd = None
+    try:
+        try:
+            info = os.lstat(name, dir_fd=parent)
+        except FileNotFoundError:
+            info = None
+        if info is not None and stat.S_ISLNK(info.st_mode):
+            raise SafeWriteError("That file is a link.")
+        if info is not None and not stat.S_ISREG(info.st_mode):
+            raise SafeWriteError("That file is not a regular file.")
+        temporary = f".{name}.{os.getpid()}.wasd"
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
+        fd = os.open(temporary, flags, mode, dir_fd=parent)
+        _finish(fd, data, mode, uid, gid)
+        os.close(fd)
+        fd = None
+        os.rename(temporary, name, src_dir_fd=parent, dst_dir_fd=parent)
+        temporary = None
+    finally:
+        if fd is not None:
+            os.close(fd)
+        if temporary is not None:
+            try:
+                os.unlink(temporary, dir_fd=parent)
+            except OSError:
+                pass
+        os.close(parent)
+
+
+def write_exclusive(path, data, mode=0o644, home=None):
+    """Create a file once. An existing name, including a symlink, is refused."""
+    if not isinstance(data, (bytes, bytearray)):
+        raise SafeWriteError("The file is empty.")
+    parent, name = open_parent(path, home, create=True, mode=0o755)
+    fd = None
+    try:
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
+        try:
+            fd = os.open(name, flags, mode, dir_fd=parent)
+        except OSError as exc:
+            if exc.errno in {errno.EEXIST, errno.ELOOP}:
+                raise SafeWriteError("That file already exists.") from exc
+            raise
+        _finish(fd, data, mode, None, None)
+    finally:
+        if fd is not None:
+            os.close(fd)
+        os.close(parent)
+
+
+def unlink_name(path, home=None):
+    """Remove one name. A symlink is removed, not the file it points at."""
+    parent, name = open_parent(path, home)
+    try:
+        try:
+            os.unlink(name, dir_fd=parent)
+        except FileNotFoundError:
+            pass
+    finally:
+        os.close(parent)
+
+
+def copy_file(src, dest, mode=0o644, uid=None, gid=None, home=None):
+    data = read_bytes(src)
+    if not data:
+        raise SafeWriteError("That picture is not installed.")
+    write_bytes(dest, data, mode, uid, gid, home)
+
+
+def mkdir_path(path, mode=0o755, uid=None, gid=None, home=None):
+    root, parts = split_path(path, home)
+    # split_path refuses a path equal to the root. Creating the root itself
+    # is a no-op when it already exists.
+    rootfd = open_root(root)
+    try:
+        fd = _walk(rootfd, parts, True, mode, uid, gid)
+        os.close(fd)
+    finally:
+        os.close(rootfd)
+
+
+def marker_present(path):
+    try:
+        os.lstat(path)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    return True
+
+
+def self_check():
+    import tempfile
+
+    secret = b"secret-target\n"
+    with tempfile.TemporaryDirectory(prefix="wasd-safe-") as raw:
+        root = Path(raw)
+        outside = root / "outside"
+        outside.write_bytes(secret)
+        home = root / "home"
+        home.mkdir()
+        target = home / "note"
+        write_bytes(target, b"hello\n", home=home)
+        if read_bytes(target, home=home) != b"hello\n":
+            raise SystemExit("a file was not written")
+        if (target.stat().st_mode & 0o777) != 0o644:
+            raise SystemExit("a file kept the wrong mode")
+        link = home / "link"
+        link.symlink_to(target)
+        try:
+            write_bytes(link, b"changed\n", home=home)
+        except SafeWriteError:
+            pass
+        else:
+            raise SystemExit("a symlink was followed")
+        if target.read_bytes() != b"hello\n":
+            raise SystemExit("a symlink write changed the target")
+        jumped = root / "jumped"
+        jumped.mkdir()
+        (home / "jump").symlink_to(jumped)
+        try:
+            write_bytes(home / "jump" / "planted", b"no\n", home=home)
+        except SafeWriteError:
+            pass
+        else:
+            raise SystemExit("a linked directory was used")
+        if (jumped / "planted").exists():
+            raise SystemExit("a linked directory received a file")
+        owned = home / ".config"
+        mkdir_path(owned, 0o755, os.getuid(), os.getgid(), home=home)
+        write_bytes(owned / "kscreenlockerrc", b"[Greeter]\n", home=home)
+        if not (owned / "kscreenlockerrc").is_file():
+            raise SystemExit("a nested file was not written")
+        marker = home / "password-set"
+        write_exclusive(marker, b"alex\n", home=home)
+        try:
+            write_exclusive(marker, b"again\n", home=home)
+        except SafeWriteError:
+            pass
+        else:
+            raise SystemExit("a marker was written twice")
+        planted = home / "planted"
+        planted.symlink_to(outside)
+        try:
+            write_exclusive(planted, b"no\n", home=home)
+        except SafeWriteError:
+            pass
+        else:
+            raise SystemExit("an exclusive write followed a symlink")
+        if outside.read_bytes() != secret:
+            raise SystemExit("an exclusive write changed another file")
+        unlink_name(link, home=home)
+        if target.read_bytes() != b"hello\n" or link.exists():
+            raise SystemExit("removing a symlink removed its target")
+        try:
+            write_bytes(outside, b"no\n", home=home)
+        except SafeWriteError:
+            pass
+        else:
+            raise SystemExit("a home write left the home directory")
+        var_home = root / "varhome" / "alex"
+        var_home.mkdir(parents=True)
+        parent = root / "linked-parent"
+        parent.symlink_to(root / "varhome")
+        linked_home = parent / "alex"
+        write_bytes(linked_home / "note", b"through\n", home=linked_home)
+        if (var_home / "note").read_bytes() != b"through\n":
+            raise SystemExit("a home under a linked parent was not written")
+        alias = root / "alias"
+        alias.symlink_to(var_home)
+        try:
+            write_bytes(alias / "no", b"no\n", home=alias)
+        except SafeWriteError:
+            pass
+        else:
+            raise SystemExit("a home directory that is a symlink was used")
+        if (var_home / "no").exists():
+            raise SystemExit("a linked home received a file")
+    print("safe-write self-check ok")
+
+
+def _ids(argv):
+    uid = gid = None
+    if "--uid" in argv:
+        uid = int(argv[argv.index("--uid") + 1])
+        gid = int(argv[argv.index("--gid") + 1])
+    home = None
+    if "--home" in argv:
+        home = argv[argv.index("--home") + 1]
+    return uid, gid, home
+
+
+def main(argv):
+    if "--self-check" in argv:
+        self_check()
+        return 0
+    if not argv:
+        print("The file was not written.", file=sys.stderr)
+        return 2
+    command = argv[0]
+    try:
+        if command == "write":
+            uid, gid, home = _ids(argv[1:])
+            write_bytes(argv[1], sys.stdin.buffer.read(), uid=uid, gid=gid, home=home)
+            return 0
+        if command == "exclusive":
+            _uid, _gid, home = _ids(argv[1:])
+            write_exclusive(argv[1], sys.stdin.buffer.read(), home=home)
+            return 0
+        if command == "copy":
+            uid, gid, home = _ids(argv[2:])
+            copy_file(argv[1], argv[2], uid=uid, gid=gid, home=home)
+            return 0
+        if command == "unlink":
+            _uid, _gid, home = _ids(argv[1:])
+            unlink_name(argv[1], home=home)
+            return 0
+        if command == "mkdir":
+            uid, gid, home = _ids(argv[1:])
+            mkdir_path(argv[1], uid=uid, gid=gid, home=home)
+            return 0
+    except (SafeWriteError, ValueError, IndexError) as exc:
+        print(exc or "The file was not written.", file=sys.stderr)
+        return 1
+    print("The file was not written.", file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

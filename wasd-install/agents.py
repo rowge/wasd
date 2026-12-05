@@ -412,9 +412,27 @@ def marker_path():
 
 def write_marker():
     path = marker_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("ok\n", encoding="utf-8")
-    os.chmod(path, 0o644)
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        pass
+    else:
+        raise AgentError("Those agents were already chosen.")
+    import importlib.machinery
+    import importlib.util
+
+    helper = Path("/usr/libexec/wasd-safe-write")
+    if not helper.is_file():
+        helper = Path(__file__).resolve().parents[1] / "system_files/usr/libexec/wasd-safe-write"
+    loader = importlib.machinery.SourceFileLoader("wasd_safe_write", str(helper))
+    spec = importlib.util.spec_from_loader("wasd_safe_write", loader)
+    safe = importlib.util.module_from_spec(spec)
+    loader.exec_module(safe)
+    try:
+        root = None if str(path).startswith(("/etc/", "/var/lib/", "/usr/", "/run/")) else path.parent
+        safe.write_exclusive(path, b"ok\n", home=root)
+    except safe.SafeWriteError as exc:
+        raise AgentError("Those agents were already chosen.") from exc
 
 
 def self_check():
@@ -521,6 +539,12 @@ def self_check():
         write_marker()
         if Path(os.environ["WASD_AGENTS_MARK"]).read_text(encoding="utf-8") != "ok\n":
             raise SystemExit("the agent marker was not written")
+        try:
+            write_marker()
+        except AgentError:
+            pass
+        else:
+            raise SystemExit("the agent marker was written twice")
     print("agents self-check ok")
 
 
@@ -532,7 +556,11 @@ def main(argv):
         if os.environ.get("WASD_SELF_CHECK") == "1":
             print("self-check tried to mark the agents", file=sys.stderr)
             return 2
-        write_marker()
+        try:
+            write_marker()
+        except AgentError as exc:
+            print(exc, file=sys.stderr)
+            return 1
         return 0
     print("This is only used by Completing the install.", file=sys.stderr)
     return 2

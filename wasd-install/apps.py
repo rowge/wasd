@@ -289,63 +289,88 @@ def _sunshine_text(path):
     return _limited_text(path, "Sunshine")
 
 
-def _write_exact(dest, data, mode, uid=None, gid=None):
-    parent = dest.parent
-    if parent.is_symlink() or not parent.is_dir():
-        raise InstallError("Sunshine")
-    if dest.is_symlink():
-        raise InstallError("Sunshine")
-    temporary = parent / f".{dest.name}.wasd"
-    if temporary.is_symlink():
-        raise InstallError("Sunshine")
-    try:
-        fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, mode)
-    except OSError as exc:
-        raise InstallError("Sunshine") from exc
-    complete = False
-    try:
+_SAFE = None
+_RULE_TOKENS = {
+    'KERNEL=="uinput"',
+    'KERNEL=="uhid"',
+    'SUBSYSTEM=="misc"',
+    'OPTIONS+="static_node=uinput"',
+    'GROUP="input"',
+    'MODE="0660"',
+    'TAG+="uaccess"',
+}
+
+
+def _safe():
+    global _SAFE
+    if _SAFE is not None:
+        return _SAFE
+    import importlib.machinery
+    import importlib.util
+
+    path = Path("/usr/libexec/wasd-safe-write")
+    if not path.is_file():
+        path = Path(__file__).resolve().parents[1] / "system_files/usr/libexec/wasd-safe-write"
+    loader = importlib.machinery.SourceFileLoader("wasd_safe_write", str(path))
+    spec = importlib.util.spec_from_loader("wasd_safe_write", loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    _SAFE = module
+    return module
+
+
+def sunshine_rules_ok(data):
+    """udev rules may grant uinput and uhid access, and nothing else."""
+    if not isinstance(data, (bytes, bytearray)) or not data or len(data) > 4096 or b"\0" in data:
+        return False
+    saw = False
+    for raw in data.splitlines():
+        line = raw.strip()
+        if not line or line.startswith(b"#"):
+            continue
         try:
-            written = os.write(fd, data)
-        except OSError as exc:
-            raise InstallError("Sunshine") from exc
-        complete = written == len(data)
-        if not complete:
-            raise InstallError("Sunshine")
-    finally:
-        os.close(fd)
-        if not complete:
-            try:
-                os.unlink(temporary)
-            except OSError:
-                pass
-    if uid is not None:
-        os.chown(temporary, uid, gid)
-    os.chmod(temporary, mode)
-    os.replace(temporary, dest)
-    if uid is not None:
-        os.chown(dest, uid, gid)
-    os.chmod(dest, mode)
+            text = line.decode("ascii")
+        except UnicodeError:
+            return False
+        parts = [part.strip() for part in text.split(",")]
+        if not parts or parts[0] not in {'KERNEL=="uinput"', 'KERNEL=="uhid"'}:
+            return False
+        if "TAG+=\"uaccess\"" not in parts or any(part not in _RULE_TOKENS for part in parts):
+            return False
+        saw = True
+    return saw
+
+
+def sunshine_modules_ok(data):
+    if not isinstance(data, (bytes, bytearray)) or b"\0" in data or len(data) > 256:
+        return False
+    names = []
+    for raw in data.splitlines():
+        line = raw.strip()
+        if not line or line.startswith(b"#"):
+            continue
+        names.append(line)
+    return bool(names) and set(names) <= {b"uhid", b"uinput"}
+
+
+def _write_exact(dest, data, mode, uid=None, gid=None, root=None):
+    try:
+        _safe().write_bytes(dest, data, mode, uid, gid, home=root)
+    except Exception as exc:
+        raise InstallError("Sunshine") from exc
 
 
 def _user_dir(path, home, uid, gid):
+    path = Path(path)
+    home = Path(home)
     if path != home and home not in path.parents:
         raise InstallError("Sunshine")
-    current = home
-    for part in path.relative_to(home).parts:
-        if part in {"", ".", ".."}:
-            raise InstallError("Sunshine")
-        current = current / part
-        if current.is_symlink():
-            raise InstallError("Sunshine")
-        if current.is_dir():
-            continue
-        if current.exists():
-            raise InstallError("Sunshine")
-        current.mkdir()
-        os.chown(current, uid, gid)
-        os.chmod(current, 0o755)
-    if current != home and current.is_dir() and not current.is_symlink():
-        os.chown(current, uid, gid)
+    if path == home:
+        return
+    try:
+        _safe().mkdir_path(path, 0o755, uid, gid, home=home)
+    except Exception as exc:
+        raise InstallError("Sunshine") from exc
 
 
 def _wanted_by(data):
@@ -391,33 +416,44 @@ def sunshine_host_setup(share, home, user, uid, gid, runner, etc_root, runtime):
         raise InstallError("Sunshine")
     modules = _sunshine_text(share / "modules-load.d/60-sunshine.conf")
     rules = _sunshine_text(share / "udev/rules.d/60-sunshine.rules")
+    if not sunshine_modules_ok(modules) or not sunshine_rules_ok(rules):
+        raise InstallError("Sunshine")
     unit = _sunshine_text(share / "systemd/user" / SUNSHINE_UNIT)
     targets = _wanted_by(unit)
     for directory in (etc_root / "modules-load.d", etc_root / "udev/rules.d"):
-        if directory.is_symlink():
-            raise InstallError("Sunshine")
-        directory.mkdir(parents=True, exist_ok=True)
-        if directory.is_symlink() or not directory.is_dir():
-            raise InstallError("Sunshine")
-    _write_exact(etc_root / "modules-load.d/60-sunshine.conf", modules, 0o644)
-    _write_exact(etc_root / "udev/rules.d/60-sunshine.rules", rules, 0o644)
+        _user_dir(directory, etc_root, None, None)
+    _write_exact(etc_root / "modules-load.d/60-sunshine.conf", modules, 0o644, root=etc_root)
+    _write_exact(etc_root / "udev/rules.d/60-sunshine.rules", rules, 0o644, root=etc_root)
     unit_dir = home / ".config/systemd/user"
     _user_dir(unit_dir, home, uid, gid)
-    _write_exact(unit_dir / SUNSHINE_UNIT, unit, 0o644, uid, gid)
+    _write_exact(unit_dir / SUNSHINE_UNIT, unit, 0o644, uid, gid, root=home)
     for target in targets:
         wants = unit_dir / f"{target}.wants"
         _user_dir(wants, home, uid, gid)
         link = wants / SUNSHINE_UNIT
         expected = f"../{SUNSHINE_UNIT}"
-        if link.is_symlink():
-            if os.readlink(link) != expected:
-                link.unlink()
-                link.symlink_to(expected)
-        elif link.exists():
-            raise InstallError("Sunshine")
-        else:
-            link.symlink_to(expected)
-        os.lchown(link, uid, gid)
+        parent, name = _safe().open_parent(link, home=home)
+        try:
+            try:
+                current = os.readlink(name, dir_fd=parent)
+            except FileNotFoundError:
+                current = None
+            except OSError as exc:
+                raise InstallError("Sunshine") from exc
+            if current not in {None, expected}:
+                os.unlink(name, dir_fd=parent)
+                current = None
+            if current is None:
+                try:
+                    info = os.lstat(name, dir_fd=parent)
+                except FileNotFoundError:
+                    info = None
+                if info is not None:
+                    raise InstallError("Sunshine")
+                os.symlink(expected, name, dir_fd=parent)
+            os.chown(name, uid, gid, dir_fd=parent, follow_symlinks=False)
+        finally:
+            os.close(parent)
     commands = [
         ["modprobe", "uhid"],
         ["udevadm", "control", "--reload-rules"],
@@ -485,12 +521,8 @@ def opendeck_host_setup(rules_path, runner, etc_root):
     if b'idProduct}=="0060"' not in rules or b'idProduct}=="0080"' not in rules:
         raise InstallError("OpenDeck")
     directory = etc_root / "udev/rules.d"
-    if directory.is_symlink():
-        raise InstallError("OpenDeck")
-    directory.mkdir(parents=True, exist_ok=True)
-    if directory.is_symlink() or not directory.is_dir():
-        raise InstallError("OpenDeck")
-    _write_exact(directory / "40-streamdeck.rules", rules, 0o644)
+    _user_dir(directory, etc_root, None, None)
+    _write_exact(directory / "40-streamdeck.rules", rules, 0o644, root=etc_root)
     commands = [
         ["udevadm", "control", "--reload-rules"],
         ["udevadm", "trigger", "--subsystem-match=usb"],
@@ -745,8 +777,24 @@ def list_main():
     return 0
 
 
+def apps_marker():
+    override = os.environ.get("WASD_APPS_MARK", "")
+    return Path(override) if override else MARKER
+
+
+def _marker_set(path):
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return False
+    return True
+
+
 def install_main():
     if not _require():
+        return 1
+    if _marker_set(apps_marker()):
+        print("Those apps were already chosen.", file=sys.stderr)
         return 1
     blob = sys.stdin.buffer.read(8193)
     if len(blob) > 8192:
@@ -784,22 +832,41 @@ def install_main():
 
 
 def _write_marker(text):
-    MARKER.parent.mkdir(parents=True, exist_ok=True)
-    MARKER.write_text(text)
-    os.chmod(MARKER, 0o644)
+    path = apps_marker()
+    if _marker_set(path):
+        raise InstallError("Those apps were already chosen.")
+    try:
+        root = None if str(path).startswith(("/etc/", "/var/lib/", "/usr/", "/run/")) else path.parent
+        _safe().write_exclusive(path, text.encode(), home=root)
+    except Exception as exc:
+        raise InstallError("Those apps were already chosen.") from exc
 
 
 def skip_main():
     if not _require():
         return 1
-    _write_marker("skipped\n")
+    if _marker_set(apps_marker()):
+        print("Those apps were already chosen.", file=sys.stderr)
+        return 1
+    try:
+        _write_marker("skipped\n")
+    except InstallError:
+        print("Those apps were already chosen.", file=sys.stderr)
+        return 1
     return 0
 
 
 def mark_main():
     if not _require():
         return 1
-    _write_marker("installed\n")
+    if _marker_set(apps_marker()):
+        print("Those apps were already chosen.", file=sys.stderr)
+        return 1
+    try:
+        _write_marker("installed\n")
+    except InstallError:
+        print("Those apps were already chosen.", file=sys.stderr)
+        return 1
     return 0
 
 
@@ -943,8 +1010,8 @@ def self_check():
         raise SystemExit("the app list ignores the channel")
     if 'const order = ["general", "games", "emulators", "launchers", "agents"]' not in main:
         raise SystemExit("Next does not walk Games and Emulators")
-    if "games[gameNames[g]] = true" not in main or "emulators[emulatorNames[emu]] = true" not in main:
-        raise SystemExit("games and emulators do not start checked")
+    if "games[gameNames[g]] = true" not in main or "emulators[emulatorNames[emu]] = false" not in main:
+        raise SystemExit("games and emulators do not start as offered")
     if "gameOn[gameNames[g]]" not in main or "emulatorOn[emulatorNames[e]]" not in main:
         raise SystemExit("checked games and emulators are not installed")
     if "gameIds.indexOf(hit.id)" not in main or "emulatorIds.indexOf(hit.id)" not in main:
@@ -1228,6 +1295,7 @@ def self_check():
     (share / "udev/rules.d").mkdir(parents=True)
     (share / "systemd/user").mkdir(parents=True)
     home.mkdir()
+    etc_root.mkdir()
     (share / "modules-load.d/60-sunshine.conf").write_text("uhid\n", encoding="utf-8")
     rules_text = 'KERNEL=="uhid", GROUP="input", MODE="0660", TAG+="uaccess"\n'
     (share / "udev/rules.d/60-sunshine.rules").write_text(rules_text, encoding="utf-8")
@@ -1257,6 +1325,17 @@ def self_check():
         raise SystemExit("the uhid module file was not copied")
     if (etc_root / "udev/rules.d/60-sunshine.rules").read_text(encoding="utf-8") != rules_text:
         raise SystemExit("the udev rules were not copied")
+    (share / "udev/rules.d/60-sunshine.rules").write_text(
+        'KERNEL=="sda", RUN+="/bin/false"\n',
+        encoding="utf-8",
+    )
+    try:
+        sunshine_host_setup(share, home, "alex", os.getuid(), os.getgid(), host_runner, etc_root, runtime)
+    except InstallError:
+        pass
+    else:
+        raise SystemExit("a udev rule outside uinput and uhid was copied")
+    (share / "udev/rules.d/60-sunshine.rules").write_text(rules_text, encoding="utf-8")
     unit_path = home / ".config/systemd/user" / SUNSHINE_UNIT
     if unit_path.read_text(encoding="utf-8") != unit_text:
         raise SystemExit("the user service was not copied")
@@ -1299,6 +1378,7 @@ def self_check():
         deck_etc.unlink()
     elif deck_etc.exists():
         shutil.rmtree(deck_etc)
+    deck_etc.mkdir()
     deck_seen = []
 
     def deck_runner(args):
@@ -1330,6 +1410,19 @@ def self_check():
         raise SystemExit("a linked rules file was copied")
     linked.unlink()
     shutil.rmtree(deck_etc)
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix="wasd-apps-mark-") as raw:
+        marker = Path(raw) / "apps-set"
+        os.environ["WASD_APPS_MARK"] = str(marker)
+        os.environ["PKEXEC_UID"] = "1000"
+        try:
+            if skip_main() != 0 or marker.read_text(encoding="utf-8") != "skipped\n":
+                raise SystemExit("the app marker was not written")
+            if skip_main() == 0 or mark_main() == 0:
+                raise SystemExit("the app marker was written twice")
+        finally:
+            os.environ.pop("WASD_APPS_MARK", None)
+            os.environ.pop("PKEXEC_UID", None)
     print("apps self-check ok")
 
 
