@@ -1020,42 +1020,37 @@ if grep -q 'org.mozilla.firefox' /usr/share/wasd/flatpaks /usr/share/ublue-os/ba
     exit 1
 fi
 
-# Impact and Impact Condensed are Monotype faces. Hardcore installs Anton,
-# which is under the SIL Open Font License, and fontconfig answers those
-# two names with it. The family name stays Anton. Any other channel leaves
-# this font out.
-if [[ ${WASD_CHANNEL:-} == hardcore ]]; then
-    install -d /usr/share/fonts/anton /usr/share/licenses/anton /usr/share/fontconfig/conf.avail
-    install -m 644 /ctx/fonts/Anton-Regular.ttf /usr/share/fonts/anton/Anton-Regular.ttf
-    install -m 644 /ctx/fonts/OFL.txt /usr/share/licenses/anton/OFL.txt
-    install -m 644 /ctx/fonts/65-wasd-impact.conf /usr/share/fontconfig/conf.avail/65-wasd-impact.conf
-    ln -sfn /usr/share/fontconfig/conf.avail/65-wasd-impact.conf /etc/fonts/conf.d/65-wasd-impact.conf
-    anton_family=$(fc-scan --format '%{family}' /usr/share/fonts/anton/Anton-Regular.ttf)
-    if [[ $anton_family != Anton ]]; then
-        echo "Anton-Regular.ttf family is ${anton_family}" >&2
-        exit 1
-    fi
-    fc-cache -f /usr/share/fonts/anton
-    impact_match=$(fc-match -f '%{file} %{family}' 'Impact Condensed')
-    plain_match=$(fc-match -f '%{file} %{family}' Impact)
-    if [[ $impact_match != '/usr/share/fonts/anton/Anton-Regular.ttf Anton' ]]; then
-        echo "Impact Condensed matched ${impact_match}" >&2
-        exit 1
-    fi
-    if [[ $plain_match != '/usr/share/fonts/anton/Anton-Regular.ttf Anton' ]]; then
-        echo "Impact matched ${plain_match}" >&2
-        exit 1
-    fi
-elif [[ -n ${WASD_CHANNEL:-} && ${WASD_CHANNEL} != normal ]]; then
+# Impact and Impact Condensed are Monotype faces. Anton is under the SIL
+# Open Font License, and fontconfig answers those two names with it. The
+# family name stays Anton. Both images install it.
+if [[ -n ${WASD_CHANNEL:-} && ${WASD_CHANNEL} != normal && ${WASD_CHANNEL} != hardcore ]]; then
     echo "WASD_CHANNEL must be normal or hardcore, got: ${WASD_CHANNEL}" >&2
     exit 1
-elif [[ -e /usr/share/fonts/anton/Anton-Regular.ttf || -e /etc/fonts/conf.d/65-wasd-impact.conf ]]; then
-    echo "Anton is installed on a channel other than hardcore" >&2
+fi
+install -d /usr/share/fonts/anton /usr/share/licenses/anton /usr/share/fontconfig/conf.avail
+install -m 644 /ctx/fonts/Anton-Regular.ttf /usr/share/fonts/anton/Anton-Regular.ttf
+install -m 644 /ctx/fonts/OFL.txt /usr/share/licenses/anton/OFL.txt
+install -m 644 /ctx/fonts/65-wasd-impact.conf /usr/share/fontconfig/conf.avail/65-wasd-impact.conf
+ln -sfn /usr/share/fontconfig/conf.avail/65-wasd-impact.conf /etc/fonts/conf.d/65-wasd-impact.conf
+anton_family=$(fc-scan --format '%{family}' /usr/share/fonts/anton/Anton-Regular.ttf)
+if [[ $anton_family != Anton ]]; then
+    echo "Anton-Regular.ttf family is ${anton_family}" >&2
+    exit 1
+fi
+fc-cache -f /usr/share/fonts/anton
+impact_match=$(fc-match -f '%{file} %{family}' 'Impact Condensed')
+plain_match=$(fc-match -f '%{file} %{family}' Impact)
+if [[ $impact_match != '/usr/share/fonts/anton/Anton-Regular.ttf Anton' ]]; then
+    echo "Impact Condensed matched ${impact_match}" >&2
+    exit 1
+fi
+if [[ $plain_match != '/usr/share/fonts/anton/Anton-Regular.ttf Anton' ]]; then
+    echo "Impact matched ${plain_match}" >&2
     exit 1
 fi
 
-# The installer and the first boot read this. Hardcore can offer Sunshine.
-# Any other channel, including a build with no channel set, is normal.
+# The installer and the first boot read this. A build with no channel set
+# is normal.
 if [[ ${WASD_CHANNEL:-} == hardcore ]]; then
     printf '%s\n' hardcore > /usr/share/wasd/channel
 else
