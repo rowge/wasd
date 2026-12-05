@@ -1068,6 +1068,22 @@ else
     grep -qx normal /usr/share/wasd/channel
 fi
 
+# Opening a terminal prints the menu W, with the system stats beside it.
+test -s /usr/share/wasd/fastfetch/logo.txt
+test -s /usr/share/wasd/fastfetch/config.jsonc
+grep -q '"type": "file-raw"' /usr/share/wasd/fastfetch/config.jsonc
+grep -q '/usr/share/wasd/fastfetch/logo.txt' /usr/share/wasd/fastfetch/config.jsonc
+awk 'END { if (NR < 16) exit 1 }' /usr/share/wasd/fastfetch/logo.txt
+test -s /etc/profile.d/00-wasd-terminal.sh
+grep -q 'wasd-terminal-chosen' /etc/profile.d/00-wasd-terminal.sh
+test -f /etc/skel/.config/no-show-user-motd
+test -f /etc/skel/.config/wasd-terminal-chosen
+test -s /etc/profile.d/wasd-fastfetch.sh
+grep -q 'WASD_FASTFETCH_SHOWN' /etc/profile.d/wasd-fastfetch.sh
+test -s /usr/share/fish/vendor_conf.d/wasd-fastfetch.fish
+bash -n /etc/profile.d/00-wasd-terminal.sh
+bash -n /etc/profile.d/wasd-fastfetch.sh
+
 # The rechunk reads user.component and puts each name in its own layer,
 # ahead of the package groups. The names stay fixed across builds.
 python3 - << 'PY'
