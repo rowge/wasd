@@ -122,6 +122,14 @@ _EPIC_LINUX = (
 # Launcher 0.126 asks for this Proton when it has not written a newer pin.
 # The games do not run it. umu's default Proton runs them.
 _EPIC_PROTON_FALLBACK = "GE-Proton10-34"
+# Epic fixed video playback by shipping GE-Proton11-14. Anything older,
+# including the 10-34 pin, still needs a current GE-Proton.
+_EPIC_PROTON_READY = (11, 14)
+_EPIC_PROTON_NUMBERS = re.compile(r"^GE-Proton([0-9]+)-([0-9]+)")
+# Bazzite's build day is replaced with WASD's, so the version string is not
+# the check. This sentence arrived with Bazzite's Easy Anti-Cheat update.
+_BAZZITE_EAC_FILE = Path("/usr/share/ublue-os/just/96-bazzite-anticheat.just")
+_BAZZITE_EAC_MARK = "Easy Anti-Cheat Linux v2"
 _EPIC_RUNTIME_NAME = re.compile(r"^GE-Proton[0-9][A-Za-z0-9._-]*$")
 _EPIC_PROTON_URL = re.compile(
     br"proton-ge-custom/releases/download/(GE-Proton[0-9][A-Za-z0-9._-]*)/"
@@ -194,8 +202,9 @@ CATALOG = {
         # The image does not carry the file. Games stay out of /games/epic.
         # The preview asks where to install them. A guessed path could hide
         # files, so this row does not point the program at a folder.
-        # A game it starts is handed to umu, on the same Proton as the
-        # Windows row. The preview's own Proton is not used.
+        # A game it starts is handed to umu when Epic's Proton is older than
+        # GE-Proton11-14, or when this Bazzite has no Easy Anti-Cheat update.
+        # A current Proton on that update is left alone.
         native=True,
     ),
     "Epic Games (Windows)": Launcher(
@@ -2448,6 +2457,44 @@ def _epic_program_bytes(program):
     return b""
 
 
+def epic_proton_numbers(name):
+    """The major and minor in a GE-Proton name. None when the name is not one."""
+    if not isinstance(name, str):
+        return None
+    match = _EPIC_PROTON_NUMBERS.match(name)
+    if not match:
+        return None
+    return (int(match.group(1)), int(match.group(2)))
+
+
+def epic_proton_current(name):
+    """True for GE-Proton11-14 and newer. That is the Proton Epic fixed."""
+    if not isinstance(name, str) or _EPIC_RUNTIME_NAME.fullmatch(name) is None:
+        return False
+    numbers = epic_proton_numbers(name)
+    return numbers is not None and numbers >= _EPIC_PROTON_READY
+
+
+def bazzite_epic_ready(text):
+    """True when this system has Bazzite's Easy Anti-Cheat update."""
+    return isinstance(text, str) and _BAZZITE_EAC_MARK in text
+
+
+def _bazzite_eac_text():
+    path = _BAZZITE_EAC_FILE
+    if path.is_symlink() or not path.is_file():
+        return ""
+    try:
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return ""
+
+
+def epic_leave_proton(name, bazzite_text):
+    """True when Epic's Proton and Bazzite's update can run the game."""
+    return epic_proton_current(name) and bazzite_epic_ready(bazzite_text)
+
+
 def epic_runtime_names(pin_text, program_bytes):
     """Runtime names the Linux launcher may download. A bad name is ignored."""
     names = []
@@ -2520,7 +2567,7 @@ def _epic_prefix(value):
 
 
 def epic_game_env(base, runtime, args):
-    """The environment umu gets for one game. Proton is umu's own default."""
+    """The environment umu gets for one game. Proton is GE-Proton."""
     prefix = _epic_prefix(base.get("STEAM_COMPAT_DATA_PATH", ""))
     if not prefix:
         return None
@@ -2539,8 +2586,9 @@ def epic_game_env(base, runtime, args):
             env["LD_PRELOAD"] = ":".join(kept)
         else:
             env.pop("LD_PRELOAD", None)
-    # The Windows launcher leaves this unset. umu then uses UMU-Latest.
-    env.pop("PROTONPATH", None)
+    # GE-Proton10-34 has no AAC decoder, so a Fortnite trailer stays silent.
+    # This name is the one umu downloads. A current Epic Proton never gets here.
+    env["PROTONPATH"] = "GE-Proton"
     env.pop("WASD_SPOOF_UID", None)
     env.pop("WASD_OPEN_SOCKET", None)
     env["GAMEID"] = epic_game_id(_epic_installations(runtime), Path(prefix).name, args)
@@ -2667,6 +2715,46 @@ def _epic_create_stub(root, name, helper):
     return dest.is_dir() and not dest.is_symlink()
 
 
+def _epic_text(path):
+    path = Path(path)
+    if path.is_symlink() or not path.is_file():
+        return ""
+    try:
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return ""
+
+
+def _epic_our_shim(text):
+    return isinstance(text, str) and "# wasd-epic-proton" in text
+
+
+def _epic_release_proton(dest):
+    """Give a current Proton back to Epic. A directory WASD invented is removed."""
+    dest = Path(dest)
+    if not dest.exists() or dest.is_symlink() or not dest.is_dir():
+        return False
+    proton = dest / "proton"
+    orig = dest / "proton.ge-orig"
+    if proton.is_symlink() or orig.is_symlink():
+        return False
+    current = _epic_text(proton)
+    if not _epic_our_shim(current):
+        return proton.is_file()
+    saved = _epic_text(orig)
+    if orig.is_file() and not _epic_our_shim(saved) and os.access(orig, os.X_OK):
+        try:
+            os.replace(orig, proton)
+        except OSError:
+            return False
+        return proton.is_file() and not _epic_our_shim(_epic_text(proton))
+    marker = dest / ".wasd-epic-proton"
+    if marker.is_file() and not marker.is_symlink():
+        _unlink_tree(dest)
+        return not dest.exists()
+    return False
+
+
 def _epic_patch_proton(dest, helper):
     """Point one runtime's proton at umu. The downloaded build is kept beside it."""
     dest = Path(dest)
@@ -2696,11 +2784,13 @@ def _epic_patch_proton(dest, helper):
     return _write_proton(proton, wanted)
 
 
-def _epic_sync_proton(home, env, program, program_bytes=None):
-    """Put a umu stub where the Linux launcher looks for its Proton."""
+def _epic_sync_proton(home, env, program, program_bytes=None, bazzite_text=None):
+    """Leave a fixed Proton alone. An older one still goes through umu."""
     root = _epic_safe_runtime(home, env)
     if root is None:
         return []
+    if bazzite_text is None:
+        bazzite_text = _bazzite_eac_text()
     if program_bytes is None:
         program_bytes = _epic_program_bytes(program)
     names = epic_runtime_names(_epic_pin_text(root), program_bytes)
@@ -2722,6 +2812,10 @@ def _epic_sync_proton(home, env, program, program_bytes=None):
                 continue
             dest = root / name
             if dest.is_symlink():
+                continue
+            if epic_leave_proton(name, bazzite_text):
+                if dest.exists() and _epic_release_proton(dest):
+                    done.append(name)
                 continue
             if not dest.exists():
                 if _epic_create_stub(root, name, helper):
@@ -4166,8 +4260,8 @@ def self_check():
             epic_root,
             ["FortniteClient.exe"],
         )
-        if game_env is None or "PROTONPATH" in game_env or game_env.get("GAMEID") != "umu-fn":
-            raise SystemExit(f"Fortnite did not use umu's Proton: {game_env}")
+        if game_env is None or game_env.get("PROTONPATH") != "GE-Proton" or game_env.get("GAMEID") != "umu-fn":
+            raise SystemExit(f"Fortnite did not use GE-Proton: {game_env}")
         if game_env.get("STORE") != "egs" or game_env.get("WINEPREFIX") != str(prefix_path):
             raise SystemExit(f"Fortnite did not keep its prefix: {game_env}")
         if "STEAM_COMPAT_DATA_PATH" in game_env or "APPDIR" in game_env or "LD_LIBRARY_PATH" in game_env:
@@ -4189,6 +4283,55 @@ def self_check():
         _epic_sync_proton(home, {}, None, program_bytes=b"")
         if (epic_root / "proton.ge-orig").read_text(encoding="utf-8") != saved:
             raise SystemExit("Epic's Proton was deleted")
+        if not epic_proton_current("GE-Proton11-14") or not epic_proton_current("GE-Proton11-16"):
+            raise SystemExit("Epic's current Proton was treated as old")
+        if (
+            epic_proton_current("GE-Proton11-13")
+            or epic_proton_current(_EPIC_PROTON_FALLBACK)
+            or epic_proton_current("GE-Proton11-2")
+            or epic_proton_current("../GE-Proton11-14")
+            or epic_proton_current("GE-Proton11-14/x")
+        ):
+            raise SystemExit("an older Epic Proton was left in place")
+        ready = "Easy Anti-Cheat Linux v2\n"
+        if not bazzite_epic_ready(ready) or bazzite_epic_ready("easy anti-cheat"):
+            raise SystemExit("Bazzite's anti-cheat update was not recognized")
+        if epic_leave_proton("GE-Proton11-14", "") or not epic_leave_proton("GE-Proton11-14", ready):
+            raise SystemExit("Epic's Proton was changed without both fixes")
+        if epic_leave_proton(_EPIC_PROTON_FALLBACK, ready):
+            raise SystemExit("an old Epic Proton was left in place")
+        runtime = epic_root.parent
+        current_bytes = b"proton-ge-custom/releases/download/GE-Proton11-14/"
+        _epic_sync_proton(home, {}, None, program_bytes=current_bytes, bazzite_text=ready)
+        current_root = runtime / "GE-Proton11-14"
+        if current_root.exists():
+            raise SystemExit("Epic's current Proton was replaced before it downloaded")
+        current_root.mkdir()
+        real = current_root / "proton"
+        real.write_text("#!/bin/sh\necho ge-current\n", encoding="utf-8")
+        os.chmod(real, 0o755)
+        _epic_sync_proton(home, {}, None, program_bytes=current_bytes, bazzite_text=ready)
+        if real.read_text(encoding="utf-8") != "#!/bin/sh\necho ge-current\n":
+            raise SystemExit("Epic's current Proton was replaced")
+        if not _epic_patch_proton(current_root, Path(__file__).resolve()):
+            raise SystemExit("the check could not stand in for Epic's Proton")
+        _epic_sync_proton(home, {}, None, program_bytes=current_bytes, bazzite_text=ready)
+        if real.read_text(encoding="utf-8") != "#!/bin/sh\necho ge-current\n" or (current_root / "proton.ge-orig").exists():
+            raise SystemExit("Epic's current Proton was not put back")
+        _epic_sync_proton(home, {}, None, program_bytes=current_bytes, bazzite_text="")
+        if "# wasd-epic-proton" not in real.read_text(encoding="utf-8"):
+            raise SystemExit("an older Bazzite left Epic's Proton unchanged")
+        newer_bytes = b"proton-ge-custom/releases/download/GE-Proton11-16/"
+        _epic_sync_proton(home, {}, None, program_bytes=newer_bytes, bazzite_text="")
+        invented = runtime / "GE-Proton11-16"
+        if not (invented / ".wasd-epic-proton").is_file():
+            raise SystemExit("an older Bazzite did not cover a missing Proton")
+        _epic_sync_proton(home, {}, None, program_bytes=newer_bytes, bazzite_text=ready)
+        if invented.exists():
+            raise SystemExit("a stand-in Proton was left after Epic's fix")
+        _epic_sync_proton(home, {}, None, program_bytes=b"", bazzite_text=ready)
+        if "# wasd-epic-proton" not in shim.read_text(encoding="utf-8"):
+            raise SystemExit("an old Epic Proton was left in place")
         unit = Path(__file__).resolve().parent.parent / "system_files/usr/lib/systemd/user/wasd-epic-proton.service"
         if not unit.is_file():
             unit = Path("/usr/lib/systemd/user/wasd-epic-proton.service")

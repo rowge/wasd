@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+"""Tell the person when lockdown is on and the driver key was not enrolled.
+
+Fortnite's anti-cheat requires lockdown=integrity. That setting refuses a
+driver whose key is not trusted. NVIDIA, xone, and v4l2loopback are signed
+with Universal Blue's key. The enrollment password is universalblue.
+The installed image keeps that key at the akmods certificate. A missing
+copy of the live-USB certificate is not the same as a missing enrollment.
+This does not change the kernel command line.
+"""
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+WARNING = (
+    "The graphics driver key was not enrolled. "
+    "NVIDIA, controller, and camera drivers stay unloaded. "
+    "The steps are at wasd.run/mok. The password is universalblue."
+)
+KEY = Path("/usr/share/ublue-os/etc/pki/akmods/certs/akmods-ublue.der")
+NOTE = Path("/run/wasd/mok-warning")
+
+
+def lockdown_on(cmdline):
+    return "lockdown=integrity" in str(cmdline or "").split()
+
+
+def key_enrolled(text):
+    """True when mokutil says this key is enrolled.
+
+    --test-key prints "is already enrolled". When that certificate file is
+    absent, --list-enrolled still names it as CN=ublue kernel.
+    """
+    lowered = str(text or "").lower()
+    if "is already enrolled" in lowered:
+        return True
+    return "cn=ublue kernel" in lowered
+
+
+def should_warn(cmdline, enrolled):
+    return lockdown_on(cmdline) and not enrolled
+
+
+def _mokutil_text():
+    if KEY.is_file():
+        command = ["mokutil", "--test-key", str(KEY)]
+    else:
+        command = ["mokutil", "--list-enrolled"]
+    try:
+        proc = subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return (proc.stdout or "") + (proc.stderr or "")
+
+
+def warn():
+    NOTE.parent.mkdir(parents=True, exist_ok=True)
+    NOTE.write_text(WARNING + "\n")
+    os.chmod(NOTE, 0o644)
+    print(WARNING, file=sys.stderr)
+    try:
+        with open("/dev/kmsg", "w", encoding="utf-8") as kernel:
+            kernel.write(f"wasd-mok-warn: {WARNING}\n")
+    except OSError:
+        pass
+    subprocess.run(["wall", WARNING], check=False, capture_output=True)
+
+
+def notify():
+    if not NOTE.is_file():
+        return 0
+    text = NOTE.read_text(encoding="utf-8").strip() or WARNING
+    notify_send = subprocess.run(
+        ["notify-send", "--app-name=WASD", "--icon=wasd-logo", "Driver key", text],
+        check=False,
+        capture_output=True,
+    )
+    if notify_send.returncode != 0:
+        print(text, file=sys.stderr)
+    return 0
+
+
+def self_check():
+    if should_warn("quiet", False):
+        raise SystemExit("a normal boot was warned")
+    if should_warn("lockdown=integrity", True):
+        raise SystemExit("an enrolled key was warned")
+    if not should_warn("quiet lockdown=integrity intel_iommu=on", False):
+        raise SystemExit("a missing key was quiet")
+    if key_enrolled("The key is not enrolled"):
+        raise SystemExit("a missing key looked enrolled")
+    if not key_enrolled("sb_pubkey.der is already enrolled"):
+        raise SystemExit("an enrolled key was missed")
+    if key_enrolled("is already in the enrollment request"):
+        raise SystemExit("a pending request looked enrolled")
+    enrolled_subject = (
+        "Subject: O=Universal Blue, OU=kernel signing, "
+        "CN=ublue kernel/emailAddress=security@universal-blue.org"
+    )
+    if not key_enrolled(enrolled_subject):
+        raise SystemExit("the ublue kernel key was missed")
+    if key_enrolled("Subject: CN=fedoraca"):
+        raise SystemExit("the Fedora key looked like the driver key")
+    print("mok warning self-check ok")
+
+
+def main(argv):
+    if "--self-check" in argv:
+        self_check()
+        return 0
+    if "--notify" in argv:
+        return notify()
+    try:
+        cmdline = Path("/proc/cmdline").read_text(encoding="utf-8")
+    except OSError:
+        return 0
+    if not should_warn(cmdline, key_enrolled(_mokutil_text())):
+        return 0
+    warn()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

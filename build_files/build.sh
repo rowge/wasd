@@ -10,6 +10,14 @@ bash /usr/lib/dracut/modules.d/90wasd-plymouth/module-setup.sh --self-check
 grep -qxF 'kargs = ["sysctl.kernel.kexec_load_disabled=1", "lockdown=integrity", "intel_iommu=on"]' \
     /usr/lib/bootc/kargs.d/10-kexec.toml
 
+# Writes stay on the directory file descriptor. The warning names the
+# Secure Boot key when lockdown is on and the key was not enrolled.
+/usr/libexec/wasd-safe-write --self-check
+/usr/libexec/wasd-mok-warn --self-check
+test -s /usr/lib/systemd/system/wasd-mok-warn.service
+test -s /usr/lib/systemd/user/wasd-mok-warn.service
+test -L /usr/lib/systemd/user/graphical-session.target.wants/wasd-mok-warn.service
+
 # A reused process ID in the keybox lock stops the wallet from opening.
 test -x /usr/libexec/wasd-keybox-lock
 /usr/libexec/wasd-keybox-lock --self-check
@@ -193,6 +201,7 @@ install -m 0644 /ctx/wasd-install/boottitle.py /usr/libexec/boottitle.py
 install -d /usr/lib/systemd/system/multi-user.target.wants
 install -d /usr/lib/systemd/system/ostree-finalize-staged.service.wants
 ln -sfn ../wasd-windows-boot.service /usr/lib/systemd/system/multi-user.target.wants/wasd-windows-boot.service
+ln -sfn ../wasd-mok-warn.service /usr/lib/systemd/system/multi-user.target.wants/wasd-mok-warn.service
 ln -sfn ../wasd-boot-title.service /usr/lib/systemd/system/multi-user.target.wants/wasd-boot-title.service
 ln -sfn ../wasd-boot-title-finalize.service /usr/lib/systemd/system/ostree-finalize-staged.service.wants/wasd-boot-title-finalize.service
 install -m 0755 /ctx/wasd-install/complete.py /usr/bin/wasd-complete
@@ -732,6 +741,8 @@ if 'const order = ["general", "games", "emulators", "launchers", "agents"]' not 
     raise SystemExit("Next does not walk Games and Emulators")
 if "gameOn[gameNames[g]]" not in qml or "emulatorOn[emulatorNames[e]]" not in qml:
     raise SystemExit("checked games and emulators are not installed")
+if "games[gameNames[g]] = true" not in qml or "emulators[emulatorNames[emu]] = false" not in qml:
+    raise SystemExit("games and emulators do not start as offered")
 PY
 test -s /usr/libexec/launchers.py
 test -s /usr/share/polkit-1/actions/org.wasd.look.policy
@@ -794,6 +805,7 @@ test -x /usr/libexec/wasd-webapp
 test -x /usr/libexec/wasd-windows-boot
 test -s /usr/lib/systemd/system/wasd-windows-boot.service
 test -L /usr/lib/systemd/system/multi-user.target.wants/wasd-windows-boot.service
+test -L /usr/lib/systemd/system/multi-user.target.wants/wasd-mok-warn.service
 test -x /usr/libexec/wasd-boot-title
 test -s /usr/libexec/boottitle.py
 test -s /usr/lib/systemd/system/wasd-boot-title.service
@@ -1008,42 +1020,37 @@ if grep -q 'org.mozilla.firefox' /usr/share/wasd/flatpaks /usr/share/ublue-os/ba
     exit 1
 fi
 
-# Impact and Impact Condensed are Monotype faces. Hardcore installs Anton,
-# which is under the SIL Open Font License, and fontconfig answers those
-# two names with it. The family name stays Anton. Any other channel leaves
-# this font out.
-if [[ ${WASD_CHANNEL:-} == hardcore ]]; then
-    install -d /usr/share/fonts/anton /usr/share/licenses/anton /usr/share/fontconfig/conf.avail
-    install -m 644 /ctx/fonts/Anton-Regular.ttf /usr/share/fonts/anton/Anton-Regular.ttf
-    install -m 644 /ctx/fonts/OFL.txt /usr/share/licenses/anton/OFL.txt
-    install -m 644 /ctx/fonts/65-wasd-impact.conf /usr/share/fontconfig/conf.avail/65-wasd-impact.conf
-    ln -sfn /usr/share/fontconfig/conf.avail/65-wasd-impact.conf /etc/fonts/conf.d/65-wasd-impact.conf
-    anton_family=$(fc-scan --format '%{family}' /usr/share/fonts/anton/Anton-Regular.ttf)
-    if [[ $anton_family != Anton ]]; then
-        echo "Anton-Regular.ttf family is ${anton_family}" >&2
-        exit 1
-    fi
-    fc-cache -f /usr/share/fonts/anton
-    impact_match=$(fc-match -f '%{file} %{family}' 'Impact Condensed')
-    plain_match=$(fc-match -f '%{file} %{family}' Impact)
-    if [[ $impact_match != '/usr/share/fonts/anton/Anton-Regular.ttf Anton' ]]; then
-        echo "Impact Condensed matched ${impact_match}" >&2
-        exit 1
-    fi
-    if [[ $plain_match != '/usr/share/fonts/anton/Anton-Regular.ttf Anton' ]]; then
-        echo "Impact matched ${plain_match}" >&2
-        exit 1
-    fi
-elif [[ -n ${WASD_CHANNEL:-} && ${WASD_CHANNEL} != normal ]]; then
+# Impact and Impact Condensed are Monotype faces. Anton is under the SIL
+# Open Font License, and fontconfig answers those two names with it. The
+# family name stays Anton. Both images install it.
+if [[ -n ${WASD_CHANNEL:-} && ${WASD_CHANNEL} != normal && ${WASD_CHANNEL} != hardcore ]]; then
     echo "WASD_CHANNEL must be normal or hardcore, got: ${WASD_CHANNEL}" >&2
     exit 1
-elif [[ -e /usr/share/fonts/anton/Anton-Regular.ttf || -e /etc/fonts/conf.d/65-wasd-impact.conf ]]; then
-    echo "Anton is installed on a channel other than hardcore" >&2
+fi
+install -d /usr/share/fonts/anton /usr/share/licenses/anton /usr/share/fontconfig/conf.avail
+install -m 644 /ctx/fonts/Anton-Regular.ttf /usr/share/fonts/anton/Anton-Regular.ttf
+install -m 644 /ctx/fonts/OFL.txt /usr/share/licenses/anton/OFL.txt
+install -m 644 /ctx/fonts/65-wasd-impact.conf /usr/share/fontconfig/conf.avail/65-wasd-impact.conf
+ln -sfn /usr/share/fontconfig/conf.avail/65-wasd-impact.conf /etc/fonts/conf.d/65-wasd-impact.conf
+anton_family=$(fc-scan --format '%{family}' /usr/share/fonts/anton/Anton-Regular.ttf)
+if [[ $anton_family != Anton ]]; then
+    echo "Anton-Regular.ttf family is ${anton_family}" >&2
+    exit 1
+fi
+fc-cache -f /usr/share/fonts/anton
+impact_match=$(fc-match -f '%{file} %{family}' 'Impact Condensed')
+plain_match=$(fc-match -f '%{file} %{family}' Impact)
+if [[ $impact_match != '/usr/share/fonts/anton/Anton-Regular.ttf Anton' ]]; then
+    echo "Impact Condensed matched ${impact_match}" >&2
+    exit 1
+fi
+if [[ $plain_match != '/usr/share/fonts/anton/Anton-Regular.ttf Anton' ]]; then
+    echo "Impact matched ${plain_match}" >&2
     exit 1
 fi
 
-# The installer and the first boot read this. Hardcore can offer Sunshine.
-# Any other channel, including a build with no channel set, is normal.
+# The installer and the first boot read this. A build with no channel set
+# is normal.
 if [[ ${WASD_CHANNEL:-} == hardcore ]]; then
     printf '%s\n' hardcore > /usr/share/wasd/channel
 else
@@ -1055,6 +1062,22 @@ if [[ ${WASD_CHANNEL:-} == hardcore ]]; then
 else
     grep -qx normal /usr/share/wasd/channel
 fi
+
+# Opening a terminal prints the menu W, with the system stats beside it.
+test -s /usr/share/wasd/fastfetch/logo.txt
+test -s /usr/share/wasd/fastfetch/config.jsonc
+grep -q '"type": "file-raw"' /usr/share/wasd/fastfetch/config.jsonc
+grep -q '/usr/share/wasd/fastfetch/logo.txt' /usr/share/wasd/fastfetch/config.jsonc
+awk 'END { if (NR < 16) exit 1 }' /usr/share/wasd/fastfetch/logo.txt
+test -s /etc/profile.d/00-wasd-terminal.sh
+grep -q 'wasd-terminal-chosen' /etc/profile.d/00-wasd-terminal.sh
+test -f /etc/skel/.config/no-show-user-motd
+test -f /etc/skel/.config/wasd-terminal-chosen
+test -s /etc/profile.d/wasd-fastfetch.sh
+grep -q 'WASD_FASTFETCH_SHOWN' /etc/profile.d/wasd-fastfetch.sh
+test -s /usr/share/fish/vendor_conf.d/wasd-fastfetch.fish
+bash -n /etc/profile.d/00-wasd-terminal.sh
+bash -n /etc/profile.d/wasd-fastfetch.sh
 
 # The rechunk reads user.component and puts each name in its own layer,
 # ahead of the package groups. The names stay fixed across builds.
@@ -1160,6 +1183,13 @@ CLEAR_FILES = (
     "/usr/libexec/wasd-keybox-lock",
     "/usr/lib/systemd/user/wasd-keybox-lock.service",
     "/usr/lib/systemd/user/graphical-session-pre.target.wants/wasd-keybox-lock.service",
+    # The graphics-driver key warning. It does not change the kernel command line.
+    "/usr/libexec/wasd-safe-write",
+    "/usr/libexec/wasd-mok-warn",
+    "/usr/lib/systemd/system/wasd-mok-warn.service",
+    "/usr/lib/systemd/system/multi-user.target.wants/wasd-mok-warn.service",
+    "/usr/lib/systemd/user/wasd-mok-warn.service",
+    "/usr/lib/systemd/user/graphical-session.target.wants/wasd-mok-warn.service",
     # The Linux Epic games use umu. The wants entry is a symlink.
     "/usr/lib/systemd/user/wasd-epic-proton.service",
     "/usr/lib/systemd/user/graphical-session.target.wants/wasd-epic-proton.service",

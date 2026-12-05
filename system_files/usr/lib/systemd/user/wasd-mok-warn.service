@@ -1,0 +1,11 @@
+[Unit]
+Description=Show the graphics driver key warning
+After=graphical-session.target
+ConditionPathExists=/run/wasd/mok-warning
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/wasd-mok-warn --notify
+
+[Install]
+WantedBy=graphical-session.target

@@ -1,0 +1,96 @@
+{
+  "logo": {
+    "type": "file-raw",
+    "source": "/usr/share/wasd/fastfetch/logo.txt",
+    "padding": {
+      "top": 0,
+      "left": 1,
+      "right": 3
+    }
+  },
+  "display": {
+    "separator": " : ",
+    "color": {
+      "keys": "38;2;122;162;255",
+      "separator": "90"
+    }
+  },
+  "modules": [
+    {
+      "type": "title",
+      "color": {
+        "user": "38;2;244;242;238",
+        "at": "90",
+        "host": "38;2;122;162;255"
+      }
+    },
+    "break",
+    {
+      "type": "os",
+      "key": "OS",
+      "format": "{pretty-name}"
+    },
+    {
+      "type": "kernel",
+      "key": "Kernel",
+      "format": "{1} {2}"
+    },
+    {
+      "type": "uptime",
+      "key": "Uptime"
+    },
+    {
+      "type": "packages",
+      "key": "Packages"
+    },
+    {
+      "type": "shell",
+      "key": "Shell"
+    },
+    {
+      "type": "display",
+      "key": "Display",
+      "format": "{name}  {width}x{height}  {refresh-rate} Hz"
+    },
+    {
+      "type": "de",
+      "key": "Desktop"
+    },
+    {
+      "type": "wm",
+      "key": "Window"
+    },
+    {
+      "type": "terminal",
+      "key": "Terminal"
+    },
+    {
+      "type": "cpu",
+      "key": "CPU"
+    },
+    {
+      "type": "gpu",
+      "key": "GPU"
+    },
+    {
+      "type": "memory",
+      "key": "Memory"
+    },
+    {
+      "type": "command",
+      "key": "System",
+      "text": "df -h --output=used,size,pcent /sysroot 2>/dev/null | awk 'NR==2 {printf \"%s / %s (%s)\\n\", $1, $2, $3}'"
+    },
+    {
+      "type": "command",
+      "key": "Games",
+      "text": "g=$(findmnt -no SOURCE -T /games 2>/dev/null); s=$(findmnt -no SOURCE -T /sysroot 2>/dev/null); if [ -n \"$g\" ] && [ \"$g\" != \"$s\" ]; then df -h --output=used,size,pcent /games 2>/dev/null | awk 'NR==2 {printf \"%s / %s (%s)\\n\", $1, $2, $3}'; fi"
+    },
+    "break",
+    {
+      "type": "colors",
+      "symbol": "block",
+      "paddingLeft": 0
+    }
+  ]
+}

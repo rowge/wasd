@@ -759,8 +759,8 @@ def qml_app(save_path, shot_dir, live):
             raise SystemExit(f"apps were not cleared: {window.property('appSummary')}")
         if window.property("gameSummary") != "itch.io, 0 A.D., OpenTTD, SuperTuxKart, Luanti, Battle for Wesnoth, Freeciv":
             raise SystemExit(f"clearing general cleared the games: {window.property('gameSummary')}")
-        if window.property("emulatorSummary") != "RetroArch, Dolphin, PCSX2, RPCS3":
-            raise SystemExit(f"clearing general cleared the emulators: {window.property('emulatorSummary')}")
+        if window.property("emulatorSummary") != "None selected":
+            raise SystemExit(f"emulators started checked: {window.property('emulatorSummary')}")
         grab(shot / "apps-none.png")
         if not QMetaObject.invokeMethod(window, "selectAllApps"):
             raise SystemExit("selectAllApps did not run")
@@ -772,8 +772,8 @@ def qml_app(save_path, shot_dir, live):
         grab(shot / "apps-all.png")
         if window.property("gameSummary") != "itch.io, 0 A.D., OpenTTD, SuperTuxKart, Luanti, Battle for Wesnoth, Freeciv":
             raise SystemExit(f"games were not all selected: {window.property('gameSummary')}")
-        if window.property("emulatorSummary") != "RetroArch, Dolphin, PCSX2, RPCS3":
-            raise SystemExit(f"emulators were not all selected: {window.property('emulatorSummary')}")
+        if window.property("emulatorSummary") != "None selected":
+            raise SystemExit(f"selecting apps selected the emulators: {window.property('emulatorSummary')}")
         window.setProperty("appsOpen", "games")
         pump(50)
         if quick.findChild(QQuickItem, "selectAllGames") is None:
@@ -787,7 +787,7 @@ def qml_app(save_path, shot_dir, live):
             raise SystemExit(f"games were not cleared: {window.property('gameSummary')}")
         if window.property("appSummary") != apps_selected:
             raise SystemExit("clearing games changed the apps")
-        if window.property("emulatorSummary") != "RetroArch, Dolphin, PCSX2, RPCS3":
+        if window.property("emulatorSummary") != "None selected":
             raise SystemExit("clearing games changed the emulators")
         grab(shot / "games-none.png")
         if not QMetaObject.invokeMethod(window, "selectAllGames"):
@@ -932,7 +932,7 @@ def qml_app(save_path, shot_dir, live):
             raise SystemExit("selecting launchers changed the apps")
         if window.property("gameSummary") != "itch.io, 0 A.D., OpenTTD, SuperTuxKart, Luanti, Battle for Wesnoth, Freeciv":
             raise SystemExit("selecting launchers changed the games")
-        if window.property("emulatorSummary") != "RetroArch, Dolphin, PCSX2, RPCS3":
+        if window.property("emulatorSummary") != "None selected":
             raise SystemExit("selecting launchers changed the emulators")
         grab(shot / "launchers-all.png")
         if not QMetaObject.invokeMethod(window, "selectNoneLaunchers"):

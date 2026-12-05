@@ -235,8 +235,8 @@ Window {
 
     ListModel {
         id: disks
-        ListElement { name: "Samsung 990"; kind: ""; size: "2 TB"; windows: false; occupied: false; device: ""; bytes: 2000000000000.0; games: false; part: ""; fstype: ""; uuid: ""; free: 0; hibernated: false; steam: false; libraries: ""; rotational: false; usb: false; solid: true }
-        ListElement { name: "WD Black"; kind: "Windows is on this drive."; size: "1 TB"; windows: true; occupied: true; device: ""; bytes: 1000000000000.0; games: false; part: ""; fstype: ""; uuid: ""; free: 0; hibernated: false; steam: false; libraries: ""; rotational: false; usb: false; solid: true }
+        ListElement { name: "Samsung 990"; kind: ""; size: "2 TB"; windows: false; occupied: false; device: ""; bytes: 2000000000000.0; serial: ""; wwn: ""; games: false; part: ""; fstype: ""; uuid: ""; free: 0; hibernated: false; steam: false; libraries: ""; rotational: false; usb: false; solid: true }
+        ListElement { name: "WD Black"; kind: "Windows is on this drive."; size: "1 TB"; windows: true; occupied: true; device: ""; bytes: 1000000000000.0; serial: ""; wwn: ""; games: false; part: ""; fstype: ""; uuid: ""; free: 0; hibernated: false; steam: false; libraries: ""; rotational: false; usb: false; solid: true }
     }
     property alias diskModel: disks
 
@@ -287,7 +287,7 @@ Window {
         gameOn = games
         const emulators = {}
         for (let emu = 0; emu < emulatorNames.length; emu++)
-            emulators[emulatorNames[emu]] = true
+            emulators[emulatorNames[emu]] = false
         emulatorOn = emulators
         const agents = {}
         for (let j = 0; j < agentNames.length; j++) {
@@ -777,7 +777,13 @@ Window {
     function addWipe(row) {
         removeWipe(row)
         const next = wipeDrives.slice()
-        next.push({ device: row.device || "", disk: row.name || "" })
+        next.push({
+            device: row.device || "",
+            disk: row.name || "",
+            serial: row.serial || "",
+            wwn: row.wwn || "",
+            bytes: Math.round(row.bytes || 0)
+        })
         wipeDrives = next
     }
 
@@ -1302,6 +1308,9 @@ Window {
         const payload = {
             disk: row.name,
             device: row.device,
+            serial: row.serial || "",
+            wwn: row.wwn || "",
+            bytes: Math.round(row.bytes || 0),
             hostname: saved.hostname,
             user: saved.user,
             avatar: saved.avatar || "",
@@ -1329,7 +1338,15 @@ Window {
             if (target < 0 || target === index)
                 return ""
             const grow = disks.get(target)
-            const copy = { mode: games.mode, device: grow.device, disk: grow.name, confirmed: true }
+            const copy = {
+                mode: games.mode,
+                device: grow.device,
+                disk: grow.name,
+                serial: grow.serial || "",
+                wwn: grow.wwn || "",
+                bytes: Math.round(grow.bytes || 0),
+                confirmed: true
+            }
             if (games.mode === "keep") {
                 copy.part = grow.part || ""
                 copy.fstype = grow.fstype || ""
@@ -1934,6 +1951,9 @@ Window {
         const payload = {
             disk: diskName,
             device: device,
+            serial: diskIndex >= 0 && diskIndex < disks.count ? (disks.get(diskIndex).serial || "") : "",
+            wwn: diskIndex >= 0 && diskIndex < disks.count ? (disks.get(diskIndex).wwn || "") : "",
+            bytes: diskBytes,
             hostname: hostname.toLowerCase(),
             user: userName.trim(),
             avatar: avatar,
@@ -1958,7 +1978,10 @@ Window {
             const games = {
                 mode: gamesMode,
                 device: grow.device || "",
-                disk: grow.name
+                disk: grow.name,
+                serial: grow.serial || "",
+                wwn: grow.wwn || "",
+                bytes: Math.round(grow.bytes || 0)
             }
             if (gamesMode === "keep") {
                 games.part = grow.part || ""
@@ -1976,7 +1999,14 @@ Window {
         for (let w = 0; w < wipeDrives.length; w++) {
             const item = wipeDrives[w]
             if (/^(nvme[0-9]+n[0-9]+|sd[a-z]+|vd[a-z]+|mmcblk[0-9]+|hd[a-z]+)$/.test(item.device || ""))
-                wipe.push({ device: item.device, disk: item.disk, confirmed: true })
+                wipe.push({
+                    device: item.device,
+                    disk: item.disk,
+                    serial: item.serial || "",
+                    wwn: item.wwn || "",
+                    bytes: Math.round(item.bytes || 0),
+                    confirmed: true
+                })
         }
         if (wipe.length)
             payload.wipe = wipe
@@ -2046,6 +2076,8 @@ Window {
                 occupied: !!row.occupied,
                 device: row.device || "",
                 bytes: row.bytes || 0,
+                serial: row.serial || "",
+                wwn: row.wwn || "",
                 games: !!row.games,
                 part: row.part || "",
                 fstype: row.fstype || "",

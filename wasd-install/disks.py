@@ -13,6 +13,7 @@ from pathlib import Path
 
 OS_FS = {"ext4", "btrfs", "xfs", "ntfs", "bitlocker", "crypto_luks"}
 DEVICE_NAME = re.compile(r"^(nvme[0-9]+n[0-9]+|sd[a-z]+|vd[a-z]+|mmcblk[0-9]+|hd[a-z]+)$")
+DISK_ID = re.compile(r"^[A-Za-z0-9._:+-]{1,128}$")
 PART_NAME = re.compile(
     r"^(nvme[0-9]+n[0-9]+p[0-9]+|sd[a-z]+[0-9]+|vd[a-z]+[0-9]+|mmcblk[0-9]+p[0-9]+|hd[a-z]+[0-9]+)$"
 )
@@ -33,6 +34,13 @@ def walk(node):
 def display_name(model, fallback):
     raw = model or fallback or "Disk"
     return " ".join(str(raw).replace("_", " ").split())
+
+
+def disk_id(value):
+    text = str(value or "").strip()
+    if text and DISK_ID.fullmatch(text):
+        return text
+    return ""
 
 
 def disk_bytes(value):
@@ -195,6 +203,8 @@ def parse_disks(payload):
                 "kind": kind,
                 "size": human_size(raw_size) if disk_bytes(raw_size) else (raw_size or ""),
                 "bytes": disk_bytes(raw_size),
+                "serial": disk_id(dev.get("serial")),
+                "wwn": disk_id(dev.get("wwn")),
                 "windows": windows,
                 "occupied": occupied,
                 "games": games,
@@ -528,6 +538,9 @@ _SAVED_KEYS = (
     "games",
     "device",
     "disk",
+    "serial",
+    "wwn",
+    "bytes",
     "password",
 )
 
@@ -536,7 +549,7 @@ def read_block_devices():
     result = subprocess.run(
         [
             "lsblk", "-J", "-b", "-o",
-            "NAME,SIZE,MODEL,TYPE,FSTYPE,LABEL,UUID,MOUNTPOINTS,ROTA,TRAN,FSAVAIL",
+            "NAME,SIZE,MODEL,SERIAL,WWN,TYPE,FSTYPE,LABEL,UUID,MOUNTPOINTS,ROTA,TRAN,FSAVAIL",
         ],
         check=True,
         capture_output=True,
@@ -839,6 +852,34 @@ def self_check():
     disks = parse_disks(payload)
     if disks[0]["device"] != "sda" or disks[1]["device"] != "nvme0n1":
         raise SystemExit(f"device names {disks}")
+    if disks[1]["serial"] or disks[1]["wwn"]:
+        raise SystemExit("a missing serial was invented")
+    twins = parse_disks({
+        "blockdevices": [
+            {"name": "nvme0n1", "type": "disk", "size": 2_000_000_000_000, "model": "Samsung SSD 990 PRO", "serial": "AAA", "wwn": "wwn-aaa"},
+            {"name": "nvme1n1", "type": "disk", "size": 1_000_000_000_000, "model": "Samsung SSD 990 PRO", "serial": "BBB bad", "wwn": "wwn-bbb"},
+        ]
+    })
+    if twins[0]["serial"] != "AAA" or twins[0]["wwn"] != "wwn-aaa" or twins[0]["bytes"] != 2_000_000_000_000:
+        raise SystemExit(f"disk identity was dropped {twins[0]}")
+    if twins[1]["serial"] or twins[1]["wwn"] != "wwn-bbb":
+        raise SystemExit(f"a bad serial was kept {twins[1]}")
+    remembered = public_saved({
+        "user": "alex",
+        "device": "nvme0n1",
+        "disk": "Disk",
+        "serial": "AAA",
+        "wwn": "wwn-aaa",
+        "bytes": 2_000_000_000_000,
+        "wifi": {"passphrase": "nope"},
+    })
+    if (
+        remembered.get("serial") != "AAA"
+        or remembered.get("wwn") != "wwn-aaa"
+        or remembered.get("bytes") != 2_000_000_000_000
+        or "wifi" in remembered
+    ):
+        raise SystemExit(f"saved identity was dropped {remembered}")
     if not DEVICE_NAME.fullmatch("nvme0n1") or DEVICE_NAME.fullmatch("../nvme0n1"):
         raise SystemExit("device name check failed")
     if human_size(2_000_000_000_000) != "2 TB":
