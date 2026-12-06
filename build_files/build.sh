@@ -1079,6 +1079,22 @@ test -s /usr/share/fish/vendor_conf.d/wasd-fastfetch.fish
 bash -n /etc/profile.d/00-wasd-terminal.sh
 bash -n /etc/profile.d/wasd-fastfetch.sh
 
+# Grok uses the terminal theme, so Konsole's opacity shows through. The
+# band behind a sent message stays Grok's default.
+/usr/libexec/wasd-grok-theme --self-check
+test -s /etc/skel/.grok/config.toml
+grep -qxF 'terminal_theme = true' /etc/skel/.grok/config.toml
+grep -qxF 'theme = "terminal"' /etc/skel/.grok/config.toml
+test -f /etc/skel/.config/wasd-grok-terminal
+test ! -e /etc/skel/.grok/pager.toml
+test -s /usr/lib/systemd/user/wasd-grok-theme.service
+grep -qxF 'ExecStart=/usr/libexec/wasd-grok-theme' /usr/lib/systemd/user/wasd-grok-theme.service
+test -L /usr/lib/systemd/user/graphical-session.target.wants/wasd-grok-theme.service
+if grep -q pager.toml /usr/libexec/wasd-grok-theme; then
+    echo "the Grok theme changes the sent-message band" >&2
+    exit 1
+fi
+
 # The rechunk reads user.component and puts each name in its own layer,
 # ahead of the package groups. The names stay fixed across builds.
 python3 - << 'PY'
@@ -1193,6 +1209,10 @@ CLEAR_FILES = (
     # The Linux Epic games use umu. The wants entry is a symlink.
     "/usr/lib/systemd/user/wasd-epic-proton.service",
     "/usr/lib/systemd/user/graphical-session.target.wants/wasd-epic-proton.service",
+    # The see-through Grok theme. The wants entry is a symlink.
+    "/usr/libexec/wasd-grok-theme",
+    "/usr/lib/systemd/user/wasd-grok-theme.service",
+    "/usr/lib/systemd/user/graphical-session.target.wants/wasd-grok-theme.service",
     "/usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/zz-wasd-menu.js",
     "/usr/share/applications/wasd-starship.desktop",
     "/usr/share/applications/wasd-kitten-cannon.desktop",
