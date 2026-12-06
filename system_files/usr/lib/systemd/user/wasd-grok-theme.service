@@ -1,0 +1,10 @@
+[Unit]
+Description=Use the see-through Grok theme
+After=graphical-session.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/wasd-grok-theme
+
+[Install]
+WantedBy=graphical-session.target

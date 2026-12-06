@@ -1,0 +1,217 @@
+#!/usr/bin/env python3
+"""Switch Grok to the terminal theme once for this account.
+
+Konsole draws a painted color solid. The terminal theme leaves Konsole's
+own background in place, so the window keeps its opacity. The band behind
+a sent message stays Grok's default. This does not change that band.
+"""
+
+import os
+import re
+import sys
+import tempfile
+from pathlib import Path
+
+STAMP_NAME = "wasd-grok-terminal"
+HEADER = re.compile(r"^\[([A-Za-z0-9_.-]+)\]\s*(?:#.*)?$")
+
+
+def assignment(key, value):
+    return f"{key} = {value}"
+
+
+def is_key(line, key):
+    stripped = line.strip()
+    if not stripped or stripped.startswith("#"):
+        return False
+    return re.match(rf"{re.escape(key)}\s*=", stripped) is not None
+
+
+def set_key(text, section, key, value):
+    """Set one assignment inside a table. Other tables and keys stay."""
+    lines = text.splitlines()
+    current = None
+    found = False
+    replaced = False
+    insert_at = None
+    out = []
+    for line in lines:
+        header = HEADER.match(line)
+        leaves = header is not None or (line.startswith("[") and not line.lstrip().startswith("#"))
+        if leaves and current == section and not replaced:
+            insert_at = len(out)
+        if header:
+            current = header.group(1)
+            found = found or current == section
+        elif leaves:
+            current = None
+        if current == section and is_key(line, key):
+            out.append(assignment(key, value))
+            replaced = True
+            continue
+        out.append(line)
+    if current == section and not replaced:
+        insert_at = len(out)
+    if not found:
+        if out and out[-1] != "":
+            out.append("")
+        out.append(f"[{section}]")
+        out.append(assignment(key, value))
+    elif not replaced:
+        out.insert(insert_at, assignment(key, value))
+    body = "\n".join(out)
+    if not body.endswith("\n"):
+        body += "\n"
+    return body
+
+
+def theme_text(text):
+    text = set_key(text, "features", "terminal_theme", "true")
+    return set_key(text, "ui", "theme", '"terminal"')
+
+
+def _regular_file(path):
+    return path.is_file() and not path.is_symlink()
+
+
+def apply_theme(config, stamp):
+    """Write the theme once. A stamp, or a symlink, leaves the files alone."""
+    if stamp.is_symlink() or config.is_symlink():
+        return False
+    if stamp.exists():
+        return False
+    if config.exists() and not _regular_file(config):
+        return False
+    if not config.parent.exists():
+        config.parent.mkdir(mode=0o700)
+    elif config.parent.is_symlink() or not config.parent.is_dir():
+        return False
+    original = config.read_text(encoding="utf-8") if config.exists() else ""
+    updated = theme_text(original)
+    if config.exists():
+        mode = config.stat().st_mode & 0o777
+    else:
+        mode = 0o600
+    temporary = tempfile.NamedTemporaryFile(
+        mode="w",
+        encoding="utf-8",
+        dir=config.parent,
+        delete=False,
+    )
+    try:
+        temporary.write(updated)
+        temporary.close()
+        os.chmod(temporary.name, mode)
+        os.replace(temporary.name, config)
+    except OSError:
+        try:
+            os.unlink(temporary.name)
+        except OSError:
+            pass
+        raise
+    if stamp.parent.is_symlink() or (stamp.parent.exists() and not stamp.parent.is_dir()):
+        return True
+    stamp.parent.mkdir(mode=0o755, exist_ok=True)
+    stamp.write_text("")
+    os.chmod(stamp, 0o644)
+    return True
+
+
+def _paths():
+    home = Path(os.environ.get("HOME", ""))
+    if not str(home) or str(home) == "/":
+        return None
+    return home / ".grok" / "config.toml", home / ".config" / STAMP_NAME
+
+
+def self_check():
+    sample = (
+        "disabled_mcp_servers = [\n"
+        '    "cloudflare-bindings",\n'
+        "]\n"
+        "\n"
+        "[cli]\n"
+        'installer = "internal"\n'
+        "\n"
+        "[[marketplace.sources]]\n"
+        'name = "xAI Official"\n'
+        "\n"
+        "[ui]\n"
+        "max_thoughts_width = 120\n"
+        "yolo = false\n"
+        "\n"
+        "[privacy]\n"
+        'privacy_banner_acked = "kept"\n'
+    )
+    updated = theme_text(sample)
+    if updated.count("[ui]\n") != 1 or updated.count("[features]\n") != 1:
+        raise SystemExit("a table was repeated")
+    if 'theme = "terminal"' not in updated or "terminal_theme = true" not in updated:
+        raise SystemExit("the theme was not set")
+    if "yolo = false" not in updated or "max_thoughts_width = 120" not in updated:
+        raise SystemExit("an existing setting was dropped")
+    if 'privacy_banner_acked = "kept"' not in updated or 'name = "xAI Official"' not in updated:
+        raise SystemExit("another table was changed")
+    ui = updated.split("[ui]\n", 1)[1].split("\n[", 1)[0]
+    ui_lines = [line.strip() for line in ui.splitlines() if line.strip()]
+    if 'theme = "terminal"' not in ui_lines or any(line.startswith("terminal_theme") for line in ui_lines):
+        raise SystemExit("the theme landed in the wrong table")
+    features = updated.split("[features]\n", 1)[1].split("\n[", 1)[0]
+    feature_lines = [line.strip() for line in features.splitlines() if line.strip()]
+    if feature_lines != ["terminal_theme = true"]:
+        raise SystemExit("the feature flag landed in the wrong table")
+    replaced = theme_text('[ui]\ntheme = "groknight"\n[features]\nterminal_theme = false\n')
+    if replaced.count('theme = "terminal"') != 1 or replaced.count("terminal_theme = true") != 1:
+        raise SystemExit("an old theme was left in place")
+    if "groknight" in replaced or "terminal_theme = false" in replaced:
+        raise SystemExit("an old value survived")
+    commented = theme_text('# theme = "groknight"\n[ui]\n# theme = "dark"\n')
+    if commented.count('theme = "terminal"') != 1 or "groknight" not in commented:
+        raise SystemExit("a comment was treated as the setting")
+    root = Path(tempfile.mkdtemp(prefix="wasd-grok-theme-"))
+    config = root / ".grok" / "config.toml"
+    stamp = root / ".config" / STAMP_NAME
+    config.parent.mkdir()
+    config.write_text(sample)
+    if not apply_theme(config, stamp):
+        raise SystemExit("the first write did nothing")
+    if 'theme = "terminal"' not in config.read_text(encoding="utf-8"):
+        raise SystemExit("the account file was not updated")
+    config.write_text('[ui]\ntheme = "groknight"\n')
+    if apply_theme(config, stamp):
+        raise SystemExit("a later login changed the theme")
+    if "groknight" not in config.read_text(encoding="utf-8"):
+        raise SystemExit("a chosen theme was overwritten")
+    other = root / "fresh"
+    fresh_config = other / "config.toml"
+    fresh_stamp = other / STAMP_NAME
+    if not apply_theme(fresh_config, fresh_stamp):
+        raise SystemExit("a missing file was left missing")
+    if fresh_config.read_text(encoding="utf-8") != '[features]\nterminal_theme = true\n\n[ui]\ntheme = "terminal"\n':
+        raise SystemExit(f"a new file was {fresh_config.read_text(encoding='utf-8')!r}")
+    link = root / "link.toml"
+    link.symlink_to(fresh_config)
+    link_stamp = root / "link-stamp"
+    if apply_theme(link, link_stamp):
+        raise SystemExit("a linked config was written")
+    if link_stamp.exists():
+        raise SystemExit("a linked config was marked done")
+    print("grok theme self-check ok")
+
+
+def main(argv):
+    if "--self-check" in argv:
+        self_check()
+        return 0
+    paths = _paths()
+    if paths is None:
+        return 0
+    try:
+        apply_theme(*paths)
+    except OSError:
+        return 0
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))
