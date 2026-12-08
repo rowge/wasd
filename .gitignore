@@ -25,3 +25,6 @@ output.env
 .DS_Store
 __pycache__/
 *.pyc
+
+# Local Wrangler cache
+.wrangler/
