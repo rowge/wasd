@@ -6,6 +6,17 @@ A push that starts a build runs on Hammerite. AMD/Intel is built first. That is 
 
 One build runs at a time. A second push waits in line behind the one already running.
 
+## Every update
+
+When there is a new Bazzite update, a new pin, or any other change to the system:
+
+1. Read the current stable digests. When they are newer than `images.env` on hardcore, update both lines the same day and update the date comments. When they already match, keep that pin.
+2. Update `site/achievements.html` with features that are going into the normal download. Hardcore-only work stays off that page until you sign off.
+3. Update `site/known-issues.html` with what the hardcore download is testing, including the Bazzite pin, its date, and its version.
+4. Commit all of it, including the website. Leave uncommitted only gitignored files and scratch.
+5. Push `main`, then push the hardcore branch. That hardcore push starts the build. Do that before any normal build. Website commits stay on `main`. The image pin is pushed from the hardcore branch.
+6. Leave `normal` where it is until you have tested the hardcore build and signed off.
+
 ## Add pictures
 
 There is no separate art folder for the installer. WASD Install and WASD Look both read the four folders below. A new file in the right folder becomes a choice on the next image. It does not become the default. The default section is further down.
