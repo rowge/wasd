@@ -56,6 +56,7 @@
       <li>Rockstar Launcher</li>
       <li>Epic Games. This row is the Linux launcher.</li>
       <li>Epic Games (Windows). This row is the Windows installer.</li>
+      <li>A Linux Epic game keeps Epic's Proton when it is GE-Proton 11-14 or newer and this Bazzite has the Easy Anti-Cheat update. An older Proton uses GE-Proton, so a Fortnite card with a Watch button can play its trailer. Pick the tile in the upper left first. Some trailers stay quiet.</li>
       <li>GOG Galaxy</li>
       <li>Ubisoft Connect</li>
       <li>Star Citizen. Click No on the two errors that ask if you want to see more information. The launcher still works.</li>
@@ -98,7 +99,7 @@
       <li>Dolphin</li>
       <li>PCSX2</li>
       <li>RPCS3</li>
-      <li>They start checked, and they start empty. They are in that same list.</li>
+      <li>They start off, and they start empty. They are in that same list.</li>
     </ul>
 
     <h2>Browser games</h2>
@@ -136,7 +137,7 @@
       <li>GIMP</li>
       <li>Bitwarden</li>
       <li>You can search Flathub from the installer and add something that is not on this list.</li>
-      <li>Brave is the browser, and it is already on the disk.</li>
+      <li>Brave is the browser, and it is already on the disk. The live USB leaves Firefox out.</li>
       <li>Steam is ready to sign in. The games drive is added as a Steam library.</li>
       <li>Grok, Grok Bot, and Grok Build start checked. The other agents are on the list if you want one. Each one uses its own account.</li>
       <li>The Android container is gone.</li>
@@ -167,14 +168,19 @@
       <li>You check "I read the order" before anything is erased.</li>
       <li>BitLocker, Fast Startup, and a hibernated Windows drive are called out. Those block using that drive for games.</li>
       <li>Secure Boot still needs Enroll MOK. The password is universalblue.</li>
+      <li>If the graphics driver key was not enrolled, WASD says so. NVIDIA, controller, and camera drivers stay unloaded. The steps are on the <a href="/mok">Secure Boot page</a>. The boot settings stay as they are.</li>
+      <li>When the installer has a drive's serial, WWN, and size, it checks those too, so two drives with the same name stay distinct.</li>
       <li>Windows on a drive you did not erase gets a line on the boot menu. WASD stays the default. The menu waits 5 seconds.</li>
       <li>If you are reinstalling and the saved choices are on the games drive, the first window lists them. One click installs with those settings. The other button starts over. There is no password popup. It can read the file even when that drive is not mounted yet.</li>
       <li>When that one click keeps the games drive, and the drive is ext4, btrfs, or xfs, the previous home directory comes back. Downloads is left out when the drive does not have room. The copy on the games drive is removed after that. Starting over warns that the home on this disk is wiped.</li>
       <li>Completing the install runs once on the new desktop. It connects, downloads what you checked, and sets up the launchers one at a time.</li>
+      <li>The password, the apps, the Wi-Fi network, and the agents can only be chosen once. A shortcut in the home folder is left alone when those files are written.</li>
     </ul>
 
     <h2>The desktop, after you are in</h2>
     <ul class="works">
+      <li>Opening a terminal shows the menu W, drawn large, with the system stats beside it.</li>
+      <li>Grok uses the terminal theme, so the rest of the window stays see-through. The band behind a sent message stays solid.</li>
       <li>Whenever you restart, it remembers the apps you had open and reopens them when you log back in.</li>
       <li>Brave does the same with your tabs.</li>
       <li>Brave starts at wasd.run. You can change the homepage. The promo tabs stay off.</li>
