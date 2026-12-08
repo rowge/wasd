@@ -1,6 +1,12 @@
 # For Ben
 
-These are the steps for the two jobs you do by hand: add pictures and ship them, and point WASD at a newer Bazzite. The repo on this machine is `/home/rowge/grok/wasd`. GitHub is https://github.com/rowge/wasd. The branch is `main`.
+These are the steps for the two jobs you do by hand: add pictures and ship them, and point WASD at a newer Bazzite. The repo on this machine is `/home/rowge/grok/wasd`. GitHub is https://github.com/rowge/wasd. This checkout is `main`.
+
+`hardcore` is the testing branch. New features go in one after another as separate commits. You run that download on SoulForge, update, test, send fixes, update hardcore again, and retest. Hardcore collects several commits in a row. When you say all of it is good, those hardcore changes go to `normal` as one commit, a squash of the tested work. `normal` is the default download. Leave `normal` alone until you say that.
+
+`main` holds the website and these notes. The branches diverge. That is expected. Leave the divergence alone.
+
+Image and OS changes are committed on the hardcore branch, in a worktree of hardcore, and pushed with `git push origin hardcore`. Website and docs changes are committed on `main` and pushed with `git push origin main`. Never force-push. From this main checkout, `git push origin HEAD:hardcore` would put main's older OS tree on hardcore. Use the hardcore worktree for that push.
 
 A push that starts a build runs on Hammerite. AMD/Intel is built first. That is the laptop image, and its ISO name has no extra word in it. NVIDIA starts after the AMD job finishes. That is the image for Elemental, and its ISO name contains `nvidia`.
 
@@ -10,12 +16,23 @@ One build runs at a time. A second push waits in line behind the one already run
 
 When there is a new Bazzite update, a new pin, or any other change to the system:
 
-1. Read the current stable digests. When they are newer than `images.env` on hardcore, update both lines the same day and update the date comments. When they already match, keep that pin.
-2. Update `site/achievements.html` with features that are going into the normal download. Hardcore-only work stays off that page until you sign off.
-3. Update `site/known-issues.html` with what the hardcore download is testing, including the Bazzite pin, its date, and its version.
-4. Commit all of it, including the website. Leave uncommitted only gitignored files and scratch.
-5. Push `main`, then push the hardcore branch. That hardcore push starts the build. Do that before any normal build. Website commits stay on `main`. The image pin is pushed from the hardcore branch.
-6. Leave `normal` where it is until you have tested the hardcore build and signed off.
+1. On the hardcore worktree, read the current stable digests. When they are newer than `images.env`, update both lines the same day and update the date comments. When they already match, keep that pin.
+2. On `main`, update `site/achievements.html` with features that are going into the normal download. Hardcore-only work stays off that page until you sign off.
+3. On `main`, update `site/known-issues.html` from `git diff origin/normal origin/hardcore`. List each difference the hardcore download is testing, including the Bazzite pin, its date, and its version. When the pin is the only difference, the list says that and stops.
+4. Commit the website and these notes on `main`. Commit the image change on hardcore. Leave uncommitted only the files named in `AGENTS.md` under Stays out of the repo.
+5. Publish the site. A site page that changed goes to wasd.run in the same update. If it is in the build, it is on the live page. From `/home/rowge/grok/wasd`:
+
+```bash
+export PATH="$HOME/.deno/bin:$PATH"
+export CLOUDFLARE_API_TOKEN="$(cat "$HOME/.config/cloudflare/api_token")"
+export CLOUDFLARE_ACCOUNT_ID=f194dc8b41b42b51848367c48c5a3999
+deno run -A npm:wrangler@4.45.2 pages deploy site --project-name wasd --branch main
+```
+
+The token stays in that file. The Pages project is `wasd`. The folder is `site/`. The production branch is `main`. That deploy is what https://wasd.run serves. The pages.dev host is `wasd-v7v.pages.dev`.
+
+6. Push `main` with `git push origin main`. Push the hardcore worktree with `git push origin hardcore`. That hardcore push starts the build when the commit touches a build path. Do that before any normal build.
+7. Leave `normal` where it is until you have tested the hardcore build and signed off. Never force-push.
 
 ## Add pictures
 
@@ -69,13 +86,15 @@ git status
 3. Add that file. This example is one wallpaper. Use the real folder and file name.
 
 ```bash
+git fetch origin
+git worktree add /tmp/wasd-hc hardcore
+cd /tmp/wasd-hc
 git add wasd-wallpapers/my-picture.jpg
 git commit -m "Add the my-picture wallpaper."
-git push origin main
-git push origin HEAD:hardcore
+git push origin hardcore
 ```
 
-The hardcore push is the one that starts the build. Pushing `main` alone does not. That build publishes the hardcore download. The default download and `WASD-latest.iso` change only when the normal branch is pushed, and that waits until it is asked for by name.
+The hardcore push is the one that starts the build when the folder is on the build list. Pushing `main` does not. That build publishes the hardcore download. The default download and `WASD-latest.iso` change only when the normal branch is pushed, and that waits until it is asked for by name. Never force-push.
 
 Add a whole folder the same way, for example `git add wasd-loading-screens`. Commit only the pictures you mean to ship. Do not commit an ISO. ISO files are already ignored.
 
@@ -194,15 +213,16 @@ The build rejects a line that is only `:stable` with no digest. Both lines have 
 `images.env` is on the list that starts a build, so this push is the build. You do not need any other change.
 
 ```bash
-cd /home/rowge/grok/wasd
+git fetch origin
+git worktree add /tmp/wasd-hc hardcore
+cd /tmp/wasd-hc
 git diff images.env
 git add images.env
 git commit -m "Point both images at the current Bazzite stable."
-git push origin main
-git push origin HEAD:hardcore
+git push origin hardcore
 ```
 
-The hardcore push is the build. It publishes the hardcore download. Pushing `main` alone does not start it, and it does not move the default download.
+The hardcore push is the build. It publishes the hardcore download. The website commit stays on `main`: `git push origin main`, then the publish command in Every update. Pushing `main` does not start the build, and it does not move the default download. Never force-push.
 
 If a build is already running, this one waits. Cancel the older run first when you do not want to wait for it. The cancel steps are in the next section.
 
@@ -228,6 +248,6 @@ If NVIDIA fails in a few seconds with `403` while pulling `bazzite-nvidia-open`,
 
 - The smaller ISO, the install that erases the selected disk, the theme pack, the Look step, and the agents are in this tree. `docs/next-build.md` is the list. Dropping a picture does not go on that list.
 - This file lives in `docs/`. A commit that only changes `docs/` does not start a build.
-- Changes to the installer program in `wasd-install/` also do not start a build. Push them, then use **Run workflow**.
+- Changes to the installer program in `wasd-install/` also do not start a build. Commit them on the hardcore worktree, `git push origin hardcore`, then use **Run workflow**.
 - `docs/artwork.md` is the inventory of pictures. `docs/sketch.md` describes what the image contains.
 - The public download page is https://wasd.run. The default buttons are `downloads.wasd.run/WASD.iso` and `WASD-nvidia.iso`, replaced when a normal job publishes. The hardcore links under them are `WASD-hardcore.iso` and `WASD-nvidia-hardcore.iso`.

@@ -23,7 +23,7 @@ Do not push `hardcore` or `normal`. Do not start the Build WASD workflow. A pull
 | The website | `site/` |
 | Pictures a person can choose | The folders in [`docs/ben.md`](docs/ben.md) |
 
-A change under `site/` does not publish wasd.run. The site is deployed on its own.
+A change under `site/` does not publish wasd.run by itself. Publishing is an owner step. It is in Owner sessions below.
 
 Pictures that ship live in the folders named in `docs/ben.md`. `artwork/` is not one of them.
 
@@ -57,11 +57,53 @@ Product notes are in [`docs/sketch.md`](docs/sketch.md). Picture sizes and the o
 
 This section applies when Benjamin is directing the session. The contributor limits above do not apply: the owner may push `hardcore`, start Build WASD, and edit [`docs/ben.md`](docs/ben.md).
 
+### Branches
+
+`hardcore` is the testing branch. New features go in one after another as separate commits. Benjamin runs hardcore on SoulForge, updates, tests, sends fixes, updates hardcore again, and retests. Hardcore collects several commits in a row. When he says all of it is good, those hardcore changes go to `normal` as one commit, a squash of the tested work. `normal` is the default download.
+
+`main` holds the website and the owner docs. The branches diverge. That is expected. Leave the divergence alone.
+
+Image and OS changes are committed on the hardcore branch, in a worktree of hardcore, and pushed with `git push origin hardcore`. Website and docs changes are committed on `main` and pushed with `git push origin main`. Never force-push. From the main checkout, `git push origin HEAD:hardcore` would put main's older OS tree on hardcore. Use the hardcore worktree for that push.
+
+Leave `normal` where it is until Benjamin has tested the hardcore build and signed off.
+
+### Every update
+
 Whenever Benjamin says there is a new Bazzite update or a new pin, or any OS change goes in:
 
-1. Bump the pin in `images.env` on the hardcore branch when the current stable digests are newer. Update both image lines on the same day, and update the date comments. When the digests already match, keep that pin.
-2. Update `site/achievements.html` with every feature that is going into the normal download. A feature that exists only on hardcore, and that Benjamin has not signed off, stays off this page.
-3. Update `site/known-issues.html` with what the hardcore download is testing, including the Bazzite pin, its date, and its version.
-4. Commit all of it, including the website. Leave uncommitted only gitignored files and scratch.
-5. Push `main`, then push the hardcore branch so Build WASD starts. Website commits stay on `main`. The image pin is pushed from the hardcore branch. Push `main` on its own. Pushing `main` as `hardcore` replaces the image.
-6. Leave `normal` where it is until Benjamin has tested the hardcore build and signed off.
+1. On the hardcore worktree, bump the pin in `images.env` when the current stable digests are newer. Update both image lines on the same day, and update the date comments. When the digests already match, keep that pin.
+2. On `main`, update `site/achievements.html` with every feature that is going into the normal download. A feature that exists only on hardcore, and that Benjamin has not signed off, stays off this page.
+3. On `main`, update `site/known-issues.html` from `git diff origin/normal origin/hardcore`. List each difference the hardcore download is testing, including the Bazzite pin, its date, and its version. When the pin is the only difference, the list says that and stops.
+4. Commit the website and the docs on `main`. Commit the image change on hardcore. Leave uncommitted only the files in Stays out of the repo.
+5. Publish the site. A site page that changed goes to wasd.run in the same update. If it is in the build, it is on the live page. From `/home/rowge/grok/wasd`, with `deno` on `PATH` (`~/.deno/bin/deno`):
+
+```sh
+export CLOUDFLARE_API_TOKEN="$(cat "$HOME/.config/cloudflare/api_token")"
+export CLOUDFLARE_ACCOUNT_ID=f194dc8b41b42b51848367c48c5a3999
+deno run -A npm:wrangler@4.45.2 pages deploy site --project-name wasd --branch main
+```
+
+The token stays in that file. The Pages project is `wasd`. The folder is `site/`. The production branch is `main`. That deploy is what https://wasd.run serves. The pages.dev host is `wasd-v7v.pages.dev`.
+
+6. Push `main` with `git push origin main`. Push the hardcore worktree with `git push origin hardcore` so Build WASD starts when the commit touches a build path. Do that before any normal build.
+7. Leave `normal` where it is until Benjamin has tested the hardcore build and signed off.
+
+## Stays out of the repo
+
+These stay untracked. Do not commit them, and do not delete them.
+
+- `wasd-install/steamlib.py`
+- `system_files/usr/libexec/wasd-steam-launch`
+- `artwork/`
+- `wasd-screenshots/`
+- `distrowatch/`
+- `apps-page-updates.txt`
+- `buildchanges.txt`
+- `what-we-added.txt`
+- `laptop.md`
+- `claude-audit-prompt.txt`
+- `claude-audit-report.md`
+- `grok-image-*.jpg`
+- `.wrangler/`
+
+`cosign.key` is the image signing private key. It is gitignored. The Cloudflare API token is `~/.config/cloudflare/api_token`, outside the repo. Never commit, print, or copy a private key or that token. `scripts/open-laptop.sh` is tracked and holds a public SSH key. The private key for that script stays off the repo.

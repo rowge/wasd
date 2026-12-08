@@ -28,3 +28,17 @@ __pycache__/
 
 # Local Wrangler cache
 .wrangler/
+
+# Local notes, pictures, and drafts. See AGENTS.md, Stays out of the repo.
+artwork/
+wasd-screenshots/
+distrowatch/
+apps-page-updates.txt
+buildchanges.txt
+what-we-added.txt
+laptop.md
+claude-audit-prompt.txt
+claude-audit-report.md
+grok-image-*.jpg
+wasd-install/steamlib.py
+system_files/usr/libexec/wasd-steam-launch
