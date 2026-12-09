@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Testing and known issues — WASD</title>
-  <meta name="description" content="The hardcore download and the normal download both start from Bazzite 45.20261207, December 7, 2026. Nothing is in testing.">
+  <meta name="description" content="The hardcore download is testing one game library for every launcher and a ROM folder. Both downloads start from Bazzite 45.20261207, December 7, 2026.">
   <meta name="theme-color" content="#14161a">
   <link rel="icon" href="favicon.png" type="image/png">
   <link rel="stylesheet" href="styles.css?v=20261031-4">
@@ -32,8 +32,16 @@
 
     <h2>What is in testing</h2>
     <ul class="works">
+      <li><strong>One library for every launcher</strong> (hardcore only). Games you install through WASD Launchers show up in Steam on their own, so you do not have to open each launcher first. That covers Epic Games (Linux and Windows), GOG Galaxy, Battle.net, Ubisoft Connect, Rockstar, and PolyMC and MultiMC instances. Each installed launcher gets its own entry too. Playing one opens the right launcher, which starts the game.</li>
+      <li><strong>A ROM folder</strong> (hardcore only). <code>/games/roms</code> has a folder for each system. A game file you drop in one shows up in the same Steam library and starts in RetroArch, Dolphin, PCSX2, or RPCS3.</li>
       <li>The hardcore download and the normal download both start from Bazzite 45.20261207, December 7, 2026.</li>
-      <li>Nothing is in testing.</li>
+    </ul>
+    <p>Things to know while these are in testing:</p>
+    <ul>
+      <li>Steam only reads new entries when it starts. If Steam is already open, a new game shows up the next time Steam starts.</li>
+      <li>Epic and GOG games get cover art. Other games and ROMs show Steam's plain tile for now.</li>
+      <li>RetroArch needs a core for each system. If it has none, RetroArch opens and tells you which cores to add. An emulator you have not installed is named in a notice.</li>
+      <li>Every game opens through its launcher, so sign in there the first time. After that the game starts on its own.</li>
     </ul>
     <p>There are no known issues.</p>
   </main>
