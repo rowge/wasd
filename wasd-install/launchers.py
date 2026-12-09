@@ -43,6 +43,8 @@ GAMES_DIRS = (
     "gamejolt",
     "starcitizen",
     "custom",
+    # ROMs dropped in roms/<system> join the Steam library. See library.py.
+    "roms",
     "saves",
 )
 # A games drive prepared before Minecraft and custom still counts.
