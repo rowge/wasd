@@ -1218,6 +1218,13 @@ CLEAR_FILES = (
     # The Linux Epic games use umu. The wants entry is a symlink.
     "/usr/lib/systemd/user/wasd-epic-proton.service",
     "/usr/lib/systemd/user/graphical-session.target.wants/wasd-epic-proton.service",
+    # The game library scan, its timer, and its folder watch. The wants entries are symlinks.
+    "/usr/libexec/wasd-game-library",
+    "/usr/lib/systemd/user/wasd-game-library.service",
+    "/usr/lib/systemd/user/wasd-game-library.timer",
+    "/usr/lib/systemd/user/wasd-game-library.path",
+    "/usr/lib/systemd/user/graphical-session.target.wants/wasd-game-library.timer",
+    "/usr/lib/systemd/user/graphical-session.target.wants/wasd-game-library.path",
     # The see-through Grok theme. The wants entry is a symlink.
     "/usr/libexec/wasd-grok-theme",
     "/usr/lib/systemd/user/wasd-grok-theme.service",
