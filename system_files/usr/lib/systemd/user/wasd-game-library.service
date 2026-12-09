@@ -1,0 +1,9 @@
+[Unit]
+Description=Add launcher games and ROMs to the Steam library
+After=graphical-session.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/wasd-game-library --scan
+Nice=10
+IOSchedulingClass=idle

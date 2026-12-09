@@ -2397,6 +2397,26 @@ def _run_launcher(runner, command, env, home, launcher, program):
     finally:
         if hold is not None:
             hold()
+        _refresh_library()
+
+
+LIBRARY_BIN = "/usr/libexec/wasd-game-library"
+
+
+def _refresh_library():
+    """A launcher that closes may have installed a game. Scan in the background."""
+    if os.environ.get("WASD_SELF_CHECK") == "1" or not os.access(LIBRARY_BIN, os.X_OK):
+        return
+    try:
+        subprocess.Popen(
+            [LIBRARY_BIN, "--scan"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    except OSError:
+        pass
 
 
 def _epic_data_home(home, env):
@@ -3283,8 +3303,28 @@ def install_launcher(home, name, runner, fetch, root=None, force_setup=False):
     return prefix
 
 
-def launch_installed(home, name, runner, root=None, fetch=None):
-    """Open the installed program. Do not download or run its setup."""
+def _play_program(prefix, launcher, parts):
+    """Another program inside this launcher's prefix, such as Battle.net.exe."""
+    if launcher.native or not parts or parts[0] != "drive_c":
+        raise LauncherError("Could not open that launcher.")
+    if any(part in ("", ".", "..") or "/" in part or "\\" in part for part in parts):
+        raise LauncherError("Could not open that launcher.")
+    program = Path(prefix).joinpath(*parts)
+    try:
+        inside = _inside(program.resolve(), Path(prefix).resolve())
+    except OSError:
+        inside = False
+    if not inside or not _real_program(program):
+        raise LauncherError("That launcher is not installed.")
+    return program
+
+
+def launch_installed(home, name, runner, root=None, fetch=None, extra=(), program_parts=()):
+    """Open the installed program. Do not download or run its setup.
+
+    extra is passed to the program, such as a game's launch link. The game
+    library uses it. program_parts names another program in the same prefix.
+    """
     name = canonical_name(name)
     launcher = require_launcher(home, name)
     home = Path(home)
@@ -3295,6 +3335,8 @@ def launch_installed(home, name, runner, root=None, fetch=None):
     prefix = _prefix(root, launcher)
     if prefix.is_symlink() or not prefix.is_dir():
         raise LauncherError("Could not open that launcher.")
+    if program_parts:
+        program = _play_program(prefix, launcher, tuple(program_parts))
     games = _games(root, launcher)
     saves = _saves(root, launcher)
     if launcher.user_link or launcher.mount_games or launcher.host_link:
@@ -3314,12 +3356,26 @@ def launch_installed(home, name, runner, root=None, fetch=None):
         _bundle_env(env, _archive_root(home, launcher))
     if launcher.native:
         _prepare_native(env, home, launcher, games, fetch, program)
-    command = _launch_argv(home.name, launcher, prefix, games, [str(program)], home)
+    command = _launch_argv(home.name, launcher, prefix, games, [str(program), *[str(item) for item in extra]], home)
     code = _run_launcher(runner, command, env, home, launcher, program)
     write_menu(home, name, root)
     if code != 0:
         raise LauncherError("Could not open that launcher.")
     return prefix
+
+
+def play_args(argv):
+    """--play NAME [--program drive_c/...] [ARGS...] from the game library."""
+    index = argv.index("--play")
+    rest = list(argv[index + 1 :])
+    if not rest:
+        return "", (), []
+    name = rest.pop(0)
+    parts = ()
+    if len(rest) >= 2 and rest[0] == "--program":
+        parts = tuple(rest[1].split("/"))
+        rest = rest[2:]
+    return name, parts, rest
 
 
 def browse_launcher(home, name, root=None):
@@ -5375,6 +5431,17 @@ def main(argv):
         return 0
     if "--window" in argv:
         return serve_window("--preview" in argv)
+    if argv and argv[0] == "--play":
+        name, parts, extra = play_args(argv)
+        if find_launcher(_home(), name) is None:
+            print("Choose a launcher.", file=sys.stderr)
+            return 2
+        try:
+            launch_installed(_home(), name, RUNNER, extra=extra, program_parts=parts)
+        except LauncherError as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        return 0
     flag, name = _open_name(argv)
     if flag:
         if find_launcher(_home(), name) is None:

@@ -208,6 +208,15 @@ install -m 0755 /ctx/wasd-install/complete.py /usr/bin/wasd-complete
 install -m 0755 /ctx/wasd-install/steamlib.py /usr/libexec/wasd-steam-library
 /usr/libexec/wasd-steam-library --self-check
 grep -F /usr/libexec/wasd-steam-library /usr/bin/bazzite-steam >/dev/null
+# One library: launcher games and ROMs become Steam shortcuts. It imports
+# launchers.py from the same folder. The menu scans before Steam opens.
+install -m 0755 /ctx/wasd-install/library.py /usr/libexec/wasd-game-library
+/usr/libexec/wasd-game-library --self-check
+grep -F '/usr/libexec/wasd-game-library --scan --quick' /usr/bin/bazzite-steam >/dev/null
+test -L /usr/lib/systemd/user/graphical-session.target.wants/wasd-game-library.timer
+test -L /usr/lib/systemd/user/graphical-session.target.wants/wasd-game-library.path
+grep -qxF 'ExecStart=/usr/libexec/wasd-game-library --scan' \
+    /usr/lib/systemd/user/wasd-game-library.service
 test -x /usr/libexec/bazzite-steam
 if grep -q wasd-steam-library /usr/libexec/bazzite-steam; then
     echo "the saved bazzite-steam script is the WASD wrapper" >&2
