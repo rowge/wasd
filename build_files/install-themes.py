@@ -43,13 +43,9 @@ LOOK_AND_FEEL = (
     "Carl",
     "com.github.vinceliuice.WhiteSur-dark",
     "Edna-Light",
-    "org.magpie.expose.desktop",
     "org.magpie.exblue.desktop",
-    "org.magpie.exgreen.desktop",
     "org.magpie.exmetal.desktop",
     "org.magpie.exdark.desktop",
-    "org.magpie.exair.desktop",
-    "org.magpie.exairdark.desktop",
 )
 
 
@@ -496,9 +492,6 @@ def check(root):
         "WhiteSur-dark",
         "Fluent",
         "Eleven",
-        "ExposeAir",
-        "ExposeAirDark",
-        "Reactionary",
     ):
         require(root / "usr/share/icons" / icon / "index.theme")
     kdeglobals = (root / "etc/xdg/kdeglobals").read_text(encoding="utf-8")

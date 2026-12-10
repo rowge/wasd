@@ -1029,6 +1029,71 @@ if grep -q 'org.mozilla.firefox' /usr/share/wasd/flatpaks /usr/share/ublue-os/ba
     exit 1
 fi
 
+# Size trim. Every package here is removed by name and nothing else in the
+# image requires it. Shared libraries stay.
+# Plasma's stock wallpaper pictures. The default wallpaper Next comes from
+# plasma-breeze-common and stays. WASD's own pictures are under wallpapers/wasd.
+# The variable-font Noto CJK packages repeat the Sans CJK fonts that stay,
+# and Serif CJK and Mono CJK have no other copy. Their default-fonts-cjk
+# meta packages go with them. python3-boto3 and its two libraries are the AWS
+# SDK, which no package uses. Spectacle reads text with the English language
+# data only. The other languages and the tesseract headers go.
+trim_pkgs=()
+for name in \
+    plasma-workspace-wallpapers \
+    google-noto-serif-cjk-vf-fonts \
+    google-noto-sans-mono-cjk-vf-fonts \
+    google-noto-sans-cjk-vf-fonts \
+    default-fonts-cjk-serif \
+    default-fonts-cjk-mono \
+    default-fonts-cjk-sans \
+    python3-boto3 \
+    python3-botocore \
+    python3-s3transfer \
+    tesseract-devel
+do
+    if rpm -q "$name" >/dev/null 2>&1; then
+        trim_pkgs+=("$name")
+    fi
+done
+while read -r name; do
+    [[ -n $name && $name != tesseract-langpack-eng ]] && trim_pkgs+=("$name")
+done < <(rpm -qa --qf '%{NAME}\n' | grep -E '^tesseract-langpack-' | sort -u)
+if ((${#trim_pkgs[@]})); then
+    dnf5 -y remove --setopt=clean_requirements_on_remove=False "${trim_pkgs[@]}"
+fi
+for name in "${trim_pkgs[@]}"; do
+    if rpm -q "$name" >/dev/null 2>&1; then
+        echo "${name} is still installed" >&2
+        exit 1
+    fi
+done
+# Plasma needs its default wallpaper and WASD needs Noto Sans CJK.
+rpm -q plasma-breeze-common google-noto-sans-cjk-fonts tesseract-langpack-eng >/dev/null
+test -d /usr/share/wallpapers/Next
+test -d /usr/share/wallpapers/wasd
+# grep -q stops at the first hit and fc-list dies with SIGPIPE under pipefail.
+fonts=$(fc-list)
+if [[ $fonts != *'Noto Sans CJK'* ]]; then
+    echo "Noto Sans CJK is missing" >&2
+    exit 1
+fi
+if [[ $fonts == *NotoSerifCJK* || $fonts == *NotoSansMonoCJK-VF* || $fonts == *NotoSansCJK-VF* ]]; then
+    echo "a duplicate CJK font is still installed" >&2
+    exit 1
+fi
+test ! -e /usr/share/wallpapers/Patak
+
+# Bazzite's offline manual and the package doc folders. Man pages stay.
+# Package docs hold no program files, and the build does not check package
+# files against the database, so the files are removed in place.
+rm -f /usr/share/applications/bazzite-documentation.desktop
+rm -rf /usr/share/ublue-os/docs
+find /usr/share/doc -mindepth 1 -delete
+test -d /usr/share/doc
+test -d /usr/share/man
+test ! -e /usr/share/ublue-os/docs
+
 # Impact and Impact Condensed are Monotype faces. Anton is under the SIL
 # Open Font License, and fontconfig answers those two names with it. The
 # family name stays Anton. Both images install it.
