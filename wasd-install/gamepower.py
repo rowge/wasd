@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""While a game is open, hold performance and keep the screen and sleep off.
+"""While a game is open, keep the screen and sleep off.
 
-The hold ends when the game does. The profile returns to whatever it was.
+The hold ends when the game does.
 Steam marks its games. WASD launchers mark theirs. Nothing else counts.
 """
 
@@ -54,22 +54,6 @@ def game_running():
     return False
 
 
-def profile_argv():
-    return [
-        "powerprofilesctl",
-        "launch",
-        "--profile",
-        "performance",
-        "--reason",
-        "A game is running",
-        "--appid",
-        "wasd-game",
-        "--",
-        "sleep",
-        "infinity",
-    ]
-
-
 def inhibit_argv():
     return [
         "systemd-inhibit",
@@ -114,16 +98,13 @@ def self_check():
         raise SystemExit("an idle Steam client counted as a game")
     if game_marked(b""):
         raise SystemExit("an empty process counted as a game")
-    profile = profile_argv()
     inhibit = inhibit_argv()
-    if "set" in profile or profile[1] != "launch" or "performance" not in profile:
-        raise SystemExit("the performance hold would stick")
     if inhibit[:4] != ["systemd-inhibit", "--what=idle:sleep", "--who=WASD", "--why=A game is running"]:
         raise SystemExit("the screen hold is not limited to the game")
-    if profile[-2:] != ["sleep", "infinity"] or inhibit[-2:] != ["sleep", "infinity"]:
+    if inhibit[-2:] != ["sleep", "infinity"]:
         raise SystemExit("the holds do not end with the game")
-    joined = " ".join(profile + inhibit)
-    for banned in ("gsettings", "kwriteconfig", "xset", "setterm"):
+    joined = " ".join(inhibit)
+    for banned in ("gsettings", "kwriteconfig", "powerprofilesctl", "xset", "setterm"):
         if banned in joined:
             raise SystemExit(f"the game power helper uses {banned}")
     print("game power self-check ok")
@@ -145,7 +126,6 @@ def main():
     held_lock = lock_session()
     if held_lock is None:
         return
-    profile = None
     inhibit = None
     stopping = {"now": False}
 
@@ -153,7 +133,6 @@ def main():
         if stopping["now"]:
             return
         stopping["now"] = True
-        stop(profile)
         stop(inhibit)
         raise SystemExit
 
@@ -161,17 +140,13 @@ def main():
     signal.signal(signal.SIGINT, release)
     while not stopping["now"]:
         running = game_running()
-        if running and profile is None and inhibit is None:
-            profile = spawn(profile_argv())
-            if profile is not None:
-                time.sleep(0.2)
-                if profile.poll() is not None:
-                    profile = None
+        # The screen hold is tracked on its own. If it is missing or has
+        # exited while a game runs, it is started again on the next pass.
+        held = inhibit is not None and inhibit.poll() is None
+        if running and not held:
             inhibit = spawn(inhibit_argv())
-        elif not running and (profile is not None or inhibit is not None):
-            stop(profile)
+        elif not running and inhibit is not None:
             stop(inhibit)
-            profile = None
             inhibit = None
         time.sleep(2)
 

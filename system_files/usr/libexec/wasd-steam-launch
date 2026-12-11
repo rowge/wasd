@@ -1,4 +1,7 @@
 #!/bin/sh
 # Steam reads its storage list when it starts. Add /games first.
 /usr/libexec/wasd-steam-library || true
+# Steam reads its shortcuts when it starts too. Add launcher games and ROMs.
+# The quick scan skips cover art, so Steam does not wait on the network.
+/usr/libexec/wasd-game-library --scan --quick >/dev/null 2>&1 || true
 exec /usr/libexec/bazzite-steam "$@"

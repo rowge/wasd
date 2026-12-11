@@ -172,6 +172,13 @@ install -m 0755 /ctx/wasd-install/liveinfo.py /usr/libexec/wasd-live-info
 install -m 0755 /ctx/wasd-install/erase.py /usr/libexec/wasd-erase
 install -m 0755 /ctx/wasd-install/awake.py /usr/libexec/wasd-awake
 install -m 0755 /ctx/wasd-install/gamepower.py /usr/libexec/wasd-game-power
+/usr/libexec/wasd-game-power --self-check
+# The broken performance hold is gone. Only the screen-on inhibit stays.
+if grep -Eq 'profile_argv|--profile|"powerprofilesctl",$' /usr/libexec/wasd-game-power; then
+    echo "wasd-game-power still calls powerprofilesctl" >&2
+    exit 1
+fi
+grep -qxF 'Exec=/usr/libexec/wasd-game-power' /etc/xdg/autostart/wasd-game-power.desktop
 install -m 0755 /ctx/wasd-install/set_password.py /usr/libexec/wasd-set-password
 install -m 0644 /ctx/wasd-install/set_password.py /usr/libexec/set_password.py
 install -m 0755 /ctx/wasd-install/wallet.py /usr/libexec/wasd-wallet
@@ -208,6 +215,15 @@ install -m 0755 /ctx/wasd-install/complete.py /usr/bin/wasd-complete
 install -m 0755 /ctx/wasd-install/steamlib.py /usr/libexec/wasd-steam-library
 /usr/libexec/wasd-steam-library --self-check
 grep -F /usr/libexec/wasd-steam-library /usr/bin/bazzite-steam >/dev/null
+# One library: launcher games and ROMs become Steam shortcuts. It imports
+# launchers.py from the same folder. The menu scans before Steam opens.
+install -m 0755 /ctx/wasd-install/library.py /usr/libexec/wasd-game-library
+/usr/libexec/wasd-game-library --self-check
+grep -F '/usr/libexec/wasd-game-library --scan --quick' /usr/bin/bazzite-steam >/dev/null
+test -L /usr/lib/systemd/user/graphical-session.target.wants/wasd-game-library.timer
+test -L /usr/lib/systemd/user/graphical-session.target.wants/wasd-game-library.path
+grep -qxF 'ExecStart=/usr/libexec/wasd-game-library --scan' \
+    /usr/lib/systemd/user/wasd-game-library.service
 test -x /usr/libexec/bazzite-steam
 if grep -q wasd-steam-library /usr/libexec/bazzite-steam; then
     echo "the saved bazzite-steam script is the WASD wrapper" >&2
@@ -1020,6 +1036,71 @@ if grep -q 'org.mozilla.firefox' /usr/share/wasd/flatpaks /usr/share/ublue-os/ba
     exit 1
 fi
 
+# Size trim. Every package here is removed by name and nothing else in the
+# image requires it. Shared libraries stay.
+# Plasma's stock wallpaper pictures. The default wallpaper Next comes from
+# plasma-breeze-common and stays. WASD's own pictures are under wallpapers/wasd.
+# The variable-font Noto CJK packages repeat the Sans CJK fonts that stay,
+# and Serif CJK and Mono CJK have no other copy. Their default-fonts-cjk
+# meta packages go with them. python3-boto3 and its two libraries are the AWS
+# SDK, which no package uses. Spectacle reads text with the English language
+# data only. The other languages and the tesseract headers go.
+trim_pkgs=()
+for name in \
+    plasma-workspace-wallpapers \
+    google-noto-serif-cjk-vf-fonts \
+    google-noto-sans-mono-cjk-vf-fonts \
+    google-noto-sans-cjk-vf-fonts \
+    default-fonts-cjk-serif \
+    default-fonts-cjk-mono \
+    default-fonts-cjk-sans \
+    python3-boto3 \
+    python3-botocore \
+    python3-s3transfer \
+    tesseract-devel
+do
+    if rpm -q "$name" >/dev/null 2>&1; then
+        trim_pkgs+=("$name")
+    fi
+done
+while read -r name; do
+    [[ -n $name && $name != tesseract-langpack-eng ]] && trim_pkgs+=("$name")
+done < <(rpm -qa --qf '%{NAME}\n' | grep -E '^tesseract-langpack-' | sort -u)
+if ((${#trim_pkgs[@]})); then
+    dnf5 -y remove --setopt=clean_requirements_on_remove=False "${trim_pkgs[@]}"
+fi
+for name in "${trim_pkgs[@]}"; do
+    if rpm -q "$name" >/dev/null 2>&1; then
+        echo "${name} is still installed" >&2
+        exit 1
+    fi
+done
+# Plasma needs its default wallpaper and WASD needs Noto Sans CJK.
+rpm -q plasma-breeze-common google-noto-sans-cjk-fonts tesseract-langpack-eng >/dev/null
+test -d /usr/share/wallpapers/Next
+test -d /usr/share/wallpapers/wasd
+# grep -q stops at the first hit and fc-list dies with SIGPIPE under pipefail.
+fonts=$(fc-list)
+if [[ $fonts != *'Noto Sans CJK'* ]]; then
+    echo "Noto Sans CJK is missing" >&2
+    exit 1
+fi
+if [[ $fonts == *NotoSerifCJK* || $fonts == *NotoSansMonoCJK-VF* || $fonts == *NotoSansCJK-VF* ]]; then
+    echo "a duplicate CJK font is still installed" >&2
+    exit 1
+fi
+test ! -e /usr/share/wallpapers/Patak
+
+# Bazzite's offline manual and the package doc folders. Man pages stay.
+# Package docs hold no program files, and the build does not check package
+# files against the database, so the files are removed in place.
+rm -f /usr/share/applications/bazzite-documentation.desktop
+rm -rf /usr/share/ublue-os/docs
+find /usr/share/doc -mindepth 1 -delete
+test -d /usr/share/doc
+test -d /usr/share/man
+test ! -e /usr/share/ublue-os/docs
+
 # Impact and Impact Condensed are Monotype faces. Anton is under the SIL
 # Open Font License, and fontconfig answers those two names with it. The
 # family name stays Anton. Both images install it.
@@ -1209,6 +1290,13 @@ CLEAR_FILES = (
     # The Linux Epic games use umu. The wants entry is a symlink.
     "/usr/lib/systemd/user/wasd-epic-proton.service",
     "/usr/lib/systemd/user/graphical-session.target.wants/wasd-epic-proton.service",
+    # The game library scan, its timer, and its folder watch. The wants entries are symlinks.
+    "/usr/libexec/wasd-game-library",
+    "/usr/lib/systemd/user/wasd-game-library.service",
+    "/usr/lib/systemd/user/wasd-game-library.timer",
+    "/usr/lib/systemd/user/wasd-game-library.path",
+    "/usr/lib/systemd/user/graphical-session.target.wants/wasd-game-library.timer",
+    "/usr/lib/systemd/user/graphical-session.target.wants/wasd-game-library.path",
     # The see-through Grok theme. The wants entry is a symlink.
     "/usr/libexec/wasd-grok-theme",
     "/usr/lib/systemd/user/wasd-grok-theme.service",

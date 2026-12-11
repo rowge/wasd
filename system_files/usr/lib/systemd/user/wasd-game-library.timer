@@ -1,0 +1,10 @@
+[Unit]
+Description=Scan for new launcher games and ROMs
+PartOf=graphical-session.target
+
+[Timer]
+OnActiveSec=2min
+OnUnitActiveSec=30min
+
+[Install]
+WantedBy=graphical-session.target

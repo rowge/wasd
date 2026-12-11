@@ -38,13 +38,9 @@ THEMES = {
     "Carl": ("Carl", "Carl", "kvantum-dark"),
     "WhiteSur-Dark": ("com.github.vinceliuice.WhiteSur-dark", "WhiteSurDark", "kvantum-dark"),
     "Edna-Light": ("Edna-Light", "Edna-Light", "kvantum"),
-    "Expose": ("org.magpie.expose.desktop", "Expose", "kvantum"),
     "Expose Blue": ("org.magpie.exblue.desktop", None, "Breeze"),
-    "Expose Green": ("org.magpie.exgreen.desktop", "ExposeGreen", "kvantum"),
     "Expose Metallic": ("org.magpie.exmetal.desktop", "ExposeMetallic", "kvantum"),
     "Expose Dark": ("org.magpie.exdark.desktop", "ExposeDark", "kvantum"),
-    "Expose Air": ("org.magpie.exair.desktop", "ExposeAir", "kvantum"),
-    "Expose Air Dark": ("org.magpie.exairdark.desktop", None, "kvantum"),
 }
 LOOK_MESSAGES = {
     "The desktop was not set.",
