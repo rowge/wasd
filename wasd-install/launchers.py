@@ -1821,7 +1821,7 @@ def launch_env(prefix, launcher, slot="", games=""):
         "WINEDLLOVERRIDES",
     ):
         env.pop(key, None)
-    # The performance profile watches this on the running program.
+    # The game power helper watches this on the running program to keep the screen on.
     env["WASD_GAME"] = "1"
     # ostree has no FUSE for an AppImage to mount itself.
     env["APPIMAGE_EXTRACT_AND_RUN"] = "1"
