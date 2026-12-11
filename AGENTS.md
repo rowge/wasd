@@ -33,7 +33,7 @@ The image has no WASD agent and no local model. The agents a person can check ar
 
 Do not add an emulator. Do not add instructions for finding console games, ROMs, or firmware.
 
-Anton is a hardcore font. Leave it off the normal image.
+Both images install Anton. fontconfig answers Impact and Impact Condensed with it. The family name stays Anton.
 
 A feature that exists only on the hardcore download stays in the hardcore testing notes. Do not present it as part of the default download.
 

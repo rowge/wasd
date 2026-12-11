@@ -7,7 +7,7 @@
   <meta name="description" content="Update WASD from the menu with WASD Updater, or with the wasd-updater command. Restart to finish.">
   <meta name="theme-color" content="#14161a">
   <link rel="icon" href="favicon.png" type="image/png">
-  <link rel="stylesheet" href="styles.css?v=20261211-2">
+  <link rel="stylesheet" href="styles.css?v=20261211-3">
 </head>
 <body class="guide">
   <div class="guide-rail">
@@ -28,7 +28,7 @@
   <main>
     <p class="back"><a href="/">WASD</a></p>
     <h1>How to update</h1>
-    <p>WASD checks for an update about once a day and downloads it in the background. Restart the computer to finish it. Games and files stay.</p>
+    <p>Restart the computer to finish an update. Games and files stay.</p>
     <p>To update now, open the menu and choose <span class="app">WASD Updater</span>. The same window opens from this command:</p>
     <pre>wasd-updater</pre>
     <figure>
@@ -39,7 +39,7 @@
       <img src="images/wasd-updater.png?v=20261110-1" alt="The WASD Updater window, with the W, System Update, and a button to update the system image and software.">
       <figcaption><span class="app">Start update</span>, or the button under the W, downloads the new system. Restart when it finishes.</figcaption>
     </figure>
-    <p><span class="app">WASD Updater</span> runs <code>uupd</code>. That downloads the new system image and the Flatpak updates. Restart finishes the image. The apps do not need that restart. Last Update is the Pacific day this WASD image was built. There is no switch onto another image.</p>
+    <p><span class="app">WASD Updater</span> runs <code>uupd</code>. That is the command that downloads the new system image. Restart finishes the image. Last Update is the Pacific day this WASD image was built. There is no switch onto another image.</p>
     <p>A hardcore install gets each update as it is published. The normal download gets those changes after they have been checked.</p>
     <p>The previous system stays on the boot menu. If an update causes trouble, start the one from before. The same choice from a terminal is:</p>
     <pre>bazzite-rollback-helper rollback -y</pre>
