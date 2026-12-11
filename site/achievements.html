@@ -36,6 +36,27 @@
       <li>A custom app that finishes setup after the reboot.</li>
     </ul>
 
+    <h2>A smaller image</h2>
+    <ul class="works">
+      <li>The download is about 1 GB smaller. The image drops things most people never open.</li>
+      <li>Plasma's stock wallpapers are gone. The default Plasma wallpaper and WASD's own pictures stay.</li>
+      <li>The duplicate Chinese, Japanese, and Korean fonts are gone. Noto Sans CJK stays, so those pages still show.</li>
+      <li>The offline Bazzite manual and the package docs are gone. Man pages stay.</li>
+      <li>An AWS library that nothing needs, and every text recognition language except English, are gone.</li>
+      <li>WASD Look no longer offers Expose, Expose Green, Expose Air, and Expose Air Dark, which were large.</li>
+    </ul>
+
+    <h2>One game library</h2>
+    <ul class="works">
+      <li>Games you install through WASD Launchers show up in Steam on their own. That covers Epic Games (Linux and Windows), GOG Galaxy, Battle.net, Ubisoft Connect, Rockstar, and PolyMC and MultiMC instances.</li>
+      <li>Each installed launcher gets its own entry too. Playing a game opens the right launcher, which starts it.</li>
+      <li>/games/roms has a folder for each system. A game file you drop in one shows up in the same Steam library and starts in RetroArch, Dolphin, PCSX2, or RPCS3.</li>
+      <li>Steam reads new entries when it starts, so a new game shows up the next time Steam starts.</li>
+      <li>Epic and GOG games get cover art. Other games and ROMs show Steam's plain tile for now.</li>
+      <li>RetroArch needs a core for each system. If it has none, RetroArch opens and tells you which cores to add. An emulator you have not installed is named in a notice.</li>
+      <li>Every game opens through its launcher, so sign in there the first time. After that the game starts on its own.</li>
+    </ul>
+
     <h2>WASD Look</h2>
     <ul class="works">
       <li>Loading pictures, login pictures, desktop wallpapers, and character portraits.</li>
@@ -186,7 +207,7 @@
       <li>Brave starts at wasd.run. You can change the homepage. The promo tabs stay off.</li>
       <li>The clock is 12-hour. The time zone starts as Pacific. Both can be changed.</li>
       <li>The screen locks after 5 minutes. At 15 minutes it dims and turns off. Plugged in, it stays awake.</li>
-      <li>While a Steam game is open, or a game from WASD Launchers, the screen stays on and the PC stays in the quick mode. It goes back when the game closes.</li>
+      <li>While a Steam game is open, or a game from WASD Launchers, the screen stays on. It goes back to the normal timers when the game closes.</li>
       <li>The wallet does not stop you with a first-run question. Element can store its secrets there.</li>
       <li>A leftover GnuPG lock is cleared before the wallet opens, so the key still opens after a reboot.</li>
       <li>For Easy Anti-Cheat, kexec is off at boot, kernel lockdown is integrity, and an Intel PC turns the IOMMU on. Secure Boot and TPM stay settings in the firmware.</li>
