@@ -7,7 +7,7 @@
   <meta name="description" content="Started from Bazzite. This is everything else that is on the normal download.">
   <meta name="theme-color" content="#14161a">
   <link rel="icon" href="favicon.png" type="image/png">
-  <link rel="stylesheet" href="styles.css?v=20261031-4">
+  <link rel="stylesheet" href="styles.css?v=20261211-1">
 </head>
 <body class="guide">
   <div class="guide-rail">
@@ -43,7 +43,7 @@
       <li>The duplicate Chinese, Japanese, and Korean fonts are gone. Noto Sans CJK stays, so those pages still show.</li>
       <li>The offline Bazzite manual and the package docs are gone. Man pages stay.</li>
       <li>An AWS library that nothing needs, and every text recognition language except English, are gone.</li>
-      <li>WASD Look no longer offers Expose, Expose Green, Expose Air, and Expose Air Dark, which were large.</li>
+      <li>The theme pack leaves out Expose, Expose Green, Expose Air, and Expose Air Dark. WASD Look changes pictures. The theme is chosen in System Settings.</li>
     </ul>
 
     <h2>One game library</h2>
@@ -90,8 +90,8 @@
       <li>Spawn</li>
       <li>Game Jolt</li>
       <li>A box with + for a program you name yourself. (untested)</li>
-      <li>Each of those keeps its games on /games.</li>
-      <li>Browse opens that folder.</li>
+      <li>Battle.net, the Rockstar Launcher, Epic Games (Windows), GOG Galaxy, Ubisoft Connect, Star Citizen, the Minecraft rows, and Game Jolt keep their games on /games. Epic Games, the Linux launcher, asks where to install a game and leaves /games/epic alone. Spawn keeps its games on Spawn's servers.</li>
+      <li>Browse opens that row's folder under /games. For the Linux Epic row that folder is /games/epic-linux. For Spawn it is /games/spawn.</li>
       <li>Nuke/Fix rebuilds the launcher and keeps the games.</li>
       <li>Reinstall runs the company's installer again, on the ones that have a separate setup, and leaves the launcher where it is.</li>
       <li>Modded Minecraft gets Java 21, 17, and 8. An old pack uses the older Java. A Java you already picked is left alone.</li>
@@ -111,7 +111,7 @@
       <li>Luanti</li>
       <li>Battle for Wesnoth</li>
       <li>Freeciv</li>
-      <li>They show up under Games, in one flat list. They start checked.</li>
+      <li>They show up under Games, in Real Games. They start checked.</li>
     </ul>
 
     <h2>Emulators</h2>
@@ -120,7 +120,7 @@
       <li>Dolphin</li>
       <li>PCSX2</li>
       <li>RPCS3</li>
-      <li>They start off, and they start empty. They are in that same list.</li>
+      <li>They start off, and they start empty. They show up under Games, in Emulators.</li>
     </ul>
 
     <h2>Browser games</h2>
@@ -129,7 +129,7 @@
       <li>Kitten Cannon</li>
       <li>Line Rider</li>
       <li>QWOP</li>
-      <li>Each one opens in the browser. They are in that same list.</li>
+      <li>Each one opens in the browser. They show up under Games, in Browser games. The menu order is Browser games, Real Games, then Emulators.</li>
     </ul>
 
     <h2>Apps that start checked</h2>
@@ -140,6 +140,7 @@
       <li>Bottles</li>
       <li>OBS Studio, plus the capture plugins that come with it</li>
       <li>GOverlay</li>
+      <li>MangoHud and vkBasalt are already on the disk.</li>
       <li>Easy Effects</li>
       <li>Piper, for the mouse</li>
       <li>OpenRGB, for the lights</li>
@@ -195,6 +196,7 @@
       <li>If you are reinstalling and the saved choices are on the games drive, the first window lists them. One click installs with those settings. The other button starts over. There is no password popup. It can read the file even when that drive is not mounted yet.</li>
       <li>When that one click keeps the games drive, and the drive is ext4, btrfs, or xfs, the previous home directory comes back. Downloads is left out when the drive does not have room. The copy on the games drive is removed after that. Starting over warns that the home on this disk is wiped.</li>
       <li>Completing the install runs once on the new desktop. It connects, downloads what you checked, and sets up the launchers one at a time.</li>
+      <li>The lines include "Installing the launchers." after "Installing what you checked." when a launcher is checked. Spawn and Game Jolt start checked, so that line normally appears.</li>
       <li>The password, the apps, the Wi-Fi network, and the agents can only be chosen once. A shortcut in the home folder is left alone when those files are written.</li>
     </ul>
 
@@ -205,6 +207,8 @@
       <li>Whenever you restart, it remembers the apps you had open and reopens them when you log back in.</li>
       <li>Brave does the same with your tabs.</li>
       <li>Brave starts at wasd.run. You can change the homepage. The promo tabs stay off.</li>
+      <li>Brave can read Pictures, Documents, Videos, a USB stick, and a drive mounted under /mnt or /var/mnt.</li>
+      <li>A text login says Welcome to WASD, and that WASD is based on Bazzite.</li>
       <li>The clock is 12-hour. The time zone starts as Pacific. Both can be changed.</li>
       <li>The screen locks after 5 minutes. At 15 minutes it dims and turns off. Plugged in, it stays awake.</li>
       <li>While a Steam game is open, or a game from WASD Launchers, the screen stays on. It goes back to the normal timers when the game closes.</li>
@@ -212,6 +216,7 @@
       <li>A leftover GnuPG lock is cleared before the wallet opens, so the key still opens after a reboot.</li>
       <li>For Easy Anti-Cheat, kexec is off at boot, kernel lockdown is integrity, and an Intel PC turns the IOMMU on. Secure Boot and TPM stay settings in the firmware.</li>
       <li>The updater is Bazzite's. The title bar says WASD.</li>
+      <li>/boot stays mounted, so an update can keep downloading.</li>
       <li>The checked apps update on their own. That part does not need a restart.</li>
       <li>There is an AMD and Intel download, and an NVIDIA download.</li>
       <li>The high ports stay open, so a game on the local network, Steam Remote Play, and Discord work without extra setup.</li>

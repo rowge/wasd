@@ -7,7 +7,7 @@
   <meta name="description" content="How to use WASD Install, WASD Look, and a games drive mounted at /games.">
   <meta name="theme-color" content="#14161a">
   <link rel="icon" href="favicon.png?v=20261028-3" type="image/png">
-  <link rel="stylesheet" href="styles.css?v=20261115-1">
+  <link rel="stylesheet" href="styles.css?v=20261211-1">
 </head>
 <body class="guide shots">
   <div class="sheet">
@@ -71,6 +71,7 @@
     <h3 id="choices">Saved choices</h3>
     <p>If you are re-installing WASD and the installer finds the saved choices file, you will have the chance to re-use those settings for a one-click reinstall.</p>
     <p>If you prefer to go thru the installer, click the I want to change something button.</p>
+    <p>When that one click keeps the games drive, and the drive is ext4, btrfs, or xfs, the previous home directory comes back. Downloads is left out when the drive does not have room. Starting over warns that the home on this disk is wiped.</p>
     <figure>
       <img src="images/install-choices.png?v=20261128-1" alt="WASD Install found choices from another install. The username is rowge, the computer name is test, and there is no password.">
       <figcaption>This is the first window when a choices file is already on the computer.</figcaption>
@@ -136,7 +137,7 @@ Wallpapers
     <h3 id="apps">Apps</h3>
     <figure>
       <img src="images/install-apps.png?v=20261030-5" alt="WASD Install on Apps. General is open. The suggested apps are checked, and a search box says Search for any other app.">
-      <figcaption>General starts open. Launchers and Agents start closed.</figcaption>
+      <figcaption>General starts open. Games, Emulators, Launchers, and Agents start closed, and Next opens them in that order. This picture is from an earlier Apps step, before Games and Emulators were on the page. Spawn and Game Jolt now start checked, so Launchers shows those two.</figcaption>
     </figure>
     <figure>
       <img src="images/install-agents.png?v=20261030-5" alt="WASD Install with Agents open. Grok Build, Grok Bot, and Grok are checked. The other agents are unchecked.">
@@ -147,6 +148,7 @@ Wallpapers
         <p class="do">Leave the suggested apps checked, or turn off the ones you don't want.</p>
         <div class="more">
           <p>Steam and Brave are already included. Apps you leave checked are downloaded after the first boot.</p>
+          <p>Games and Emulators are their own rows. Games starts checked: itch.io, 0 A.D., OpenTTD, SuperTuxKart, Luanti, Battle for Wesnoth, and Freeciv. Emulators starts off: RetroArch, Dolphin, PCSX2, and RPCS3.</p>
           <p>A closed row shows what is selected. <span class="btn line">Select All</span> and <span class="btn line">Select None</span> apply to the open list. Search adds a Flathub desktop app, and <span class="btn line">Select All</span> does not check those results.</p>
         </div>
       </li>
@@ -169,7 +171,7 @@ Wallpapers
       <li>
         <p class="do">Use the connection that is already up, or pick a Wi-Fi network.</p>
         <div class="more">
-          <p>A wired connection looks like "Connected. Wired." Otherwise the line is "No connection detected, expand to configure."</p>
+          <p>A wired connection looks like "Connected. Wired." Otherwise the line is "No connection detected, you can choose your Wi-Fi connection after the reboot, during Completing the install."</p>
           <p>The Wi-Fi passphrase is asked on the first boot, and it is not saved in the installer file. You can also set an address, a netmask, a gateway, and DNS. That is saved with the adapter you choose, including an adapter that is down.</p>
         </div>
       </li>
@@ -177,21 +179,22 @@ Wallpapers
 
     <h3 id="disk">Disk</h3>
     <figure>
-      <img src="images/install-disk.png?v=20261028-3" alt="WASD Install on the Disk step. An example 2 TB drive is selected. Set up /games is above the install button.">
-      <figcaption><span class="btn alt">Set up /games</span> does not install. The button below it erases the selected drive.</figcaption>
+      <img src="images/install-disk.png?v=20261028-3" alt="An earlier Disk step. An example 2 TB drive is selected. The picture shows Set up /games above an erase button.">
+      <figcaption>This picture is from an earlier installer. The buttons now say <span class="btn alt">Choose drives</span> and <span class="btn wide">Install WASD</span>.</figcaption>
     </figure>
     <ol class="steps">
       <li>
         <p class="do">Click the drive WASD should use.</p>
       </li>
       <li>
-        <p class="do">Choose the install button, then <span class="btn">Yes</span>.</p>
+        <p class="do">Choose <span class="btn wide">Install WASD</span>, check <span class="btn line">I read the order</span>, then <span class="btn">Yes</span>.</p>
         <div class="more">
-          <p><span class="btn text">No</span> cancels. It asks once.</p>
-          <p>A Windows drive says "WARNING! This erases Windows." The button says <span class="btn wide">Erase Windows and install WASD</span>, and the question is titled "This erases Windows." Any other drive says "WARNING! This drive will be wiped." The button says <span class="btn wide">Erase the selected disk and install WASD</span>.</p>
+          <p>The dialog is titled Install WASD. It lists the drives and what happens to each one. <span class="btn">Yes</span> stays off until <span class="btn line">I read the order</span> is checked. <span class="btn text">No</span> cancels. It asks once.</p>
+          <p>A Windows drive says "WARNING! This erases Windows." Any other selected drive says "WARNING! This drive will be wiped." Those lines sit on the drive. The button and the dialog stay titled Install WASD. When Windows is on a drive in the order, the dialog says so.</p>
+          <p><span class="btn alt">Choose drives</span> brings the drive list back to the top. It leaves the plan as it is.</p>
           <p>Turn off BitLocker and fast startup first. A locked or hibernated Windows volume can get in the way even on a different drive. Legacy BIOS has to be set to UEFI, or the install stays unavailable. If Secure Boot is on, the next boot stops on a blue screen. <a href="/mok">Enroll the key</a> there. The password is <code>universalblue</code>.</p>
           <p>Afterward the PC starts WASD. Windows on another drive is on the WASD boot menu. Any other system starts from the firmware boot menu. WASD does not rewrite another system's boot files.</p>
-          <p>Advanced stays closed. It holds the existing installer's partitioning and disk choices, including encryption. <span class="app">WASD Install</span> does not open it.</p>
+          <p>Advanced stays closed. The closed line says partitioning and the other disk choices, and that this is not the recommended install. Open it and the page says partitioning and encryption are not part of this install. The recommended install is the drive selected above.</p>
         </div>
       </li>
     </ol>
@@ -199,13 +202,17 @@ Wallpapers
     <h2 id="games">A drive for games</h2>
     <ol class="steps">
       <li>
-        <p class="do">Choose <span class="btn alt">Set up /games</span> if games should survive a reinstall.</p>
-        <div class="more"><p>You can keep a drive that already has games, wipe a second drive for games, or split the only drive so the games partition stays when WASD is installed again. Splitting the only drive is the recommended way to avoid downloading games again.</p></div>
+        <p class="do">Leave the plan that is already filled in, or change it.</p>
+        <div class="more">
+          <p>The page says "The selected drive will be wiped. /games is set up with it."</p>
+          <p>One blank drive is split when 96 GB remains after about 4 GB for the boot partitions. WASD keeps the first part, starting at 128 GB and at least 64. The rest is /games, at least 32. Two or more blank drives are paired on their own. WASD uses one, and the largest is formatted for /games. An internal SSD is chosen ahead of a spinning disk or a USB stick.</p>
+          <p>On a single drive that can be split, <span class="btn alt">Configure /games</span> opens the sizes. <span class="btn alt">Use one partition</span> leaves the whole drive for WASD. The line then says "This drive will be split. WASD keeps the first part. The rest is /games." or "This drive will be one partition. The whole drive is WASD."</p>
+        </div>
       </li>
     </ol>
     <figure>
       <img src="images/install-games.png?v=20261028-3" alt="The /games section is open. The WASD drive is selected and the size slider is open. The other drive is listed under it.">
-      <figcaption>Choose the WASD drive and the slider opens. Choose the other drive and that slider turns off. The install button is still what writes the disk.</figcaption>
+      <figcaption>This picture is from an earlier installer. The sizes are still set here. On a single drive the choices are <span class="btn alt">Configure /games</span> and <span class="btn alt">Use one partition</span>, and the install button says <span class="btn wide">Install WASD</span>.</figcaption>
     </figure>
 
     <h3 id="another">Another drive</h3>
@@ -213,11 +220,11 @@ Wallpapers
       <li>
         <p class="do">Choose the other drive, then <span class="btn">Yes</span>.</p>
         <div class="more">
-          <p><span class="btn alt">Set up /games</span> lists the other drives and the drive selected for WASD. <span class="btn text">No</span> cancels. It asks once. When the drive is kept, the question says WASD will use this drive and will NOT wipe it.</p>
-          <p>The install button then names both drives. Keeping the games drive, it says <span class="btn wide">Erase WD Black 1TB and use WD Black 2TB for /games</span>. The first drive is erased. The games drive is not. When that drive is formatted, the button says wipe, as in <span class="btn wide">Erase WD Black 1TB and wipe WD Black 2TB for /games</span>. The names and sizes are the drives you picked.</p>
+          <p>With more than one drive, the list under /games shows each drive. <span class="btn text">No</span> cancels. It asks once. When the drive is kept, the question says WASD will use this drive and will NOT wipe it. The title is "Use this drive for games?" When Windows is on that drive, the title is "Windows is on this drive."</p>
+          <p>When that drive is formatted, the question says everything on it will be deleted, and the drive is named games and mounted at /games. The title is "Wipe this drive and use it for games?" A Windows drive uses the title "Windows is on this drive." The button stays <span class="btn wide">Install WASD</span>. The Install WASD dialog names both drives. Keeping the games drive, the order says the WASD drive will be wiped and the games drive will be used and the files stay. When that drive is formatted, the order says it will be wiped and used for /games. The names and sizes are the drives you picked.</p>
           <p>A drive with a Steam library, or a filesystem named <code>games</code>, is mounted at <code>/games</code> and is not erased. A Steam library is a <code>steamapps</code> folder, or <code>SteamLibrary/steamapps</code>. The name <code>games</code> can be any capitalization. A library on NTFS is mounted, not formatted.</p>
           <p>An empty drive is formatted as btrfs, named <code>games</code>, and mounted at <code>/games</code>. A <code>SteamLibrary</code> folder is created. A drive that already has files can be mounted without erasing them.</p>
-          <p>A Windows drive can be used for games when BitLocker is off. The question says Windows is on the drive, and that the files stay. If BitLocker is still on, that drive cannot be used until it is turned off.</p>
+          <p>A Windows drive can be used for games when BitLocker is off. The question is titled "Windows is on this drive." Keeping the drive leaves the files. If BitLocker is still on, that drive cannot be used until it is turned off.</p>
         </div>
       </li>
     </ol>
@@ -227,7 +234,7 @@ Wallpapers
       <li>
         <p class="do">Open the slider and set the two sizes.</p>
         <div class="more">
-          <p>With one drive, <span class="btn alt">Set up /games</span> shows the slider. With more than one, choose the WASD drive in that list. Click <span class="btn alt">Set up /games</span> again on a single drive, or click the WASD drive again, to leave the whole drive for WASD.</p>
+          <p>With one drive, <span class="btn alt">Configure /games</span> shows the slider. <span class="btn alt">Use one partition</span> leaves the whole drive for WASD. With more than one, choose the WASD drive in that list to split it, and choose it again to leave the split.</p>
           <p>The slider and the two boxes are in gigabytes. WASD keeps at least 64 GB. Games keep at least 32 GB. About 4 GB is held for the boot partitions, so a drive that cannot hold both is not split. The slider starts at 128 GB for WASD, or less when the drive is smaller, and the rest goes to games. You can type either number. WASD uses the first part of the drive. The rest is its own partition, named <code>games</code>, mounted at <code>/games</code>.</p>
           <p>A split and a separate games drive are not used together. Choosing one turns the other off.</p>
         </div>
@@ -237,9 +244,10 @@ Wallpapers
     <h3 id="where">Where the games are</h3>
     <ol class="steps">
       <li>
-        <p class="do">In Steam, add a library folder at <code>/games/SteamLibrary</code>.</p>
+        <p class="do">Games land in Steam, and on <code>/games</code>.</p>
         <div class="more">
-          <p>That is for new games. An existing library stays in its old folder. The games drive itself is <code>/games</code>.</p>
+          <p>When /games is its own drive, WASD adds <code>/games/SteamLibrary</code> as a Steam library. An existing library stays in its old folder. The games drive itself is <code>/games</code>.</p>
+          <p>Games you install through <span class="app">WASD Launchers</span> show up in Steam. <code>/games/roms</code> has a folder for each system. A game file you drop in one shows up in that same library.</p>
           <p>The next install recognizes a drive named <code>games</code>, or a drive with a Steam library. It is still your choice. A games drive from Windows will not be named <code>games</code>. A Steam library on it is enough. If the drive is only files, choose it yourself. That choice keeps the files.</p>
         </div>
       </li>
@@ -282,7 +290,7 @@ Wallpapers
         </figure>
         <div class="more">
           <p>The <span class="withicon"><img src="images/wasd-logo.png?v=20261028-3" alt="">desktop icon</span> has that name. Closing the window leaves it. When the window finishes, the icon moves to the trash and is taken off the list of programs that start at login.</p>
-          <p>The lines are "Setting the desktop.", then "Installing the agents." when any were checked, then "Installing what you checked.", and "Finishing up." A saved Ethernet address is applied when those lines start. If the adapter is not connected yet, the window says the address was saved. A Wi-Fi address is used when that network connects. Skipping Wi-Fi does not create a Wi-Fi connection.</p>
+          <p>The lines are "Setting the desktop.", then "Installing the agents." when any were checked, then "Installing what you checked.", then "Installing the launchers." when any were checked, and "Finishing up." Spawn and Game Jolt start checked, so the launchers line normally appears. A saved Ethernet address is applied when those lines start. If the adapter is not connected yet, the window says the address was saved. A Wi-Fi address is used when that network connects. Skipping Wi-Fi does not create a Wi-Fi connection.</p>
         </div>
       </li>
       <li>
@@ -340,21 +348,21 @@ Wallpapers
     </figure>
     <figure>
       <img src="images/wasd-launchers-2.png?v=20261116-1" alt="WASD Launchers, scrolled down. Star Citizen and Minecraft Java say Installed, with Reinstall. Minecraft Bedrock, FTB (modded Minecraft), and PolyMC (modded Minecraft) say Installed, with Nuke/Fix, Browse, and Launch.">
-      <figcaption>Bedrock and the modpack launchers have Browse and Launch. Reinstall stays on the store launchers, Star Citizen, and Minecraft Java.</figcaption>
+      <figcaption>Reinstall stays on Battle.net, the Rockstar Launcher, Epic Games (Windows), GOG Galaxy, Ubisoft Connect, Star Citizen, and Minecraft Java. The Linux Epic row, Spawn, Game Jolt, Bedrock, and the modpack launchers leave Reinstall off. These pictures show an earlier list.</figcaption>
     </figure>
     <ol class="steps">
       <li>
         <p class="do">Open <span class="app">WASD Launchers</span> from the menu.</p>
-        <div class="more"><p>Each launcher is its own row: Battle.net, the Rockstar Launcher, Epic Games, GOG Galaxy, Ubisoft Connect, Star Citizen, Minecraft Java, Minecraft Bedrock, FTB (modded Minecraft), PolyMC (modded Minecraft), MultiMC (modded Minecraft), and CurseForge (modded Minecraft). During install, those rows are the Launchers group under Apps. That group starts closed, and nothing in it is checked.</p></div>
+        <div class="more"><p>Each launcher is its own row: Battle.net, the Rockstar Launcher, Epic Games, Epic Games (Windows), GOG Galaxy, Ubisoft Connect, Star Citizen, Minecraft Java, Minecraft Bedrock, FTB (modded Minecraft), PolyMC (modded Minecraft), MultiMC (modded Minecraft), CurseForge (modded Minecraft), Spawn, and Game Jolt. Epic Games is the Linux launcher. During install, those rows are the Launchers group under Apps. That group starts closed. Spawn and Game Jolt start checked. The others start off.</p></div>
       </li>
       <li>
         <p class="do">Choose Install, then finish that launcher's own window.</p>
         <div class="more">
           <p>Launch opens one that is already installed. Each row has Nuke/Fix, Install, Launch, and Browse until it is set up. Browse opens that launcher's games folder.</p>
-          <p>On Battle.net, the Rockstar Launcher, Epic Games, GOG Galaxy, Ubisoft Connect, Star Citizen, and Minecraft Java, Install then says Reinstall. Reinstall runs that company's installer again and leaves the launcher where it is. Minecraft Bedrock, FTB (modded Minecraft), PolyMC (modded Minecraft), MultiMC (modded Minecraft), CurseForge (modded Minecraft), and a program added with + do not show Reinstall. Launch opens the program that is already there.</p>
+          <p>On Battle.net, the Rockstar Launcher, Epic Games (Windows), GOG Galaxy, Ubisoft Connect, Star Citizen, and Minecraft Java, Install then says Reinstall. Reinstall runs that company's installer again and leaves the launcher where it is. Epic Games, the Linux launcher, Minecraft Bedrock, FTB (modded Minecraft), PolyMC (modded Minecraft), MultiMC (modded Minecraft), CurseForge (modded Minecraft), Spawn, Game Jolt, and a program added with + do not show Reinstall. Launch opens the program that is already there.</p>
           <p>Sign in inside the RSI Launcher and install the game there. Click No on the two errors that ask if you want to see more information. The launcher still works.</p>
           <p>Type a name and press + for a program you already downloaded. WASD makes <code>/games/custom1</code>, then <code>/games/custom2</code>, and so on. Install then opens that program. Drive D: in that window is that folder.</p>
-          <p>Epic Games keeps its games in <code>/games/epic</code>. GOG Galaxy keeps its games in <code>/games/gog</code>. Star Citizen keeps its files in <code>/games/starcitizen</code>. Minecraft Java keeps its worlds in <code>/games/minecraft</code>. Minecraft Bedrock keeps its worlds and its download in <code>/games/minecraft-bedrock</code>. FTB (modded Minecraft) keeps its packs in <code>/games/ftb</code>. PolyMC (modded Minecraft) keeps its instances in <code>/games/minecraft-modded</code>. MultiMC (modded Minecraft) keeps its instances in <code>/games/multimc</code>. CurseForge (modded Minecraft) keeps its mod folder in <code>/games/curseforge</code>. Each launcher is pointed at that folder, so the games stay there.</p>
+          <p>Epic Games (Windows) keeps its games in <code>/games/epic</code>. Game Jolt keeps its games in <code>/games/gamejolt</code>. GOG Galaxy keeps its games in <code>/games/gog</code>. Star Citizen keeps its files in <code>/games/starcitizen</code>. Minecraft Java keeps its worlds in <code>/games/minecraft</code>. Minecraft Bedrock keeps its worlds and its download in <code>/games/minecraft-bedrock</code>. FTB (modded Minecraft) keeps its packs in <code>/games/ftb</code>. PolyMC (modded Minecraft) keeps its instances in <code>/games/minecraft-modded</code>. MultiMC (modded Minecraft) keeps its instances in <code>/games/multimc</code>. CurseForge (modded Minecraft) keeps its mod folder in <code>/games/curseforge</code>. Those rows are pointed at that folder, so the games stay there. Epic Games, the Linux launcher, asks where to install a game and does not point the program at a folder. Spawn keeps its games on Spawn's servers. Browse still opens each row's folder, including <code>/games/epic-linux</code> and <code>/games/spawn</code>.</p>
         </div>
       </li>
       <li>
