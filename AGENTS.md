@@ -31,7 +31,7 @@ Pictures that ship live in the folders named in `docs/ben.md`. `artwork/` is not
 
 The image has no WASD agent and no local model. The agents a person can check are other companies' tools. They sign into their own account.
 
-Do not add an emulator. Do not add instructions for finding console games, ROMs, or firmware.
+Do not add copyrighted content, proprietary game files, ROMs, BIOS or firmware images, piracy tools, or anything you do not have the right to redistribute. Do not add instructions or links for finding console games, ROMs, or firmware.
 
 Both images install Anton. fontconfig answers Impact and Impact Condensed with it. The family name stays Anton.
 
@@ -75,7 +75,7 @@ Whenever Benjamin says there is a new Bazzite update or a new pin, or any OS cha
 2. On `main`, update `site/achievements.html` with every feature that is going into the normal download. A feature that exists only on hardcore, and that Benjamin has not signed off, stays off this page.
 3. On `main`, update `site/known-issues.html` from `git diff origin/normal origin/hardcore`. List each difference the hardcore download is testing, including the Bazzite pin, its date, and its version. When the pin is the only difference, the list says that and stops.
 4. Commit the website and the docs on `main`. Commit the image change on hardcore. Leave uncommitted only the files in Stays out of the repo.
-5. Publish the site. A site page that changed goes to wasd.run in the same update. If it is in the build, it is on the live page. From `/home/rowge/grok/wasd`, with `deno` on `PATH` (`~/.deno/bin/deno`):
+5. Publish the site. A site page that changed goes to wasd.run in the same update. If it is in the build, it is on the live page. From the `main` checkout on the machine holding the Cloudflare token, with `deno` on `PATH` (`~/.deno/bin/deno`):
 
 ```sh
 export CLOUDFLARE_API_TOKEN="$(cat "$HOME/.config/cloudflare/api_token")"
