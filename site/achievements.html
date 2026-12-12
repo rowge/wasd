@@ -73,11 +73,11 @@
 
     <h2>WASD Launchers</h2>
     <ul class="works">
+      <li>A Linux Epic game keeps Epic's Proton when it is GE-Proton 11-14 or newer and this Bazzite has the Easy Anti-Cheat update. An older Proton uses GE-Proton, so a Fortnite card with a Watch button can play its trailer. Pick the tile in the upper left first. Some trailers stay quiet.</li>
+      <li>Epic Games (Windows). This row is the Windows installer.</li>
       <li>Battle.net</li>
       <li>Rockstar Launcher</li>
       <li>Epic Games. This row is the Linux launcher.</li>
-      <li>Epic Games (Windows). This row is the Windows installer.</li>
-      <li>A Linux Epic game keeps Epic's Proton when it is GE-Proton 11-14 or newer and this Bazzite has the Easy Anti-Cheat update. An older Proton uses GE-Proton, so a Fortnite card with a Watch button can play its trailer. Pick the tile in the upper left first. Some trailers stay quiet.</li>
       <li>GOG Galaxy</li>
       <li>Ubisoft Connect</li>
       <li>Star Citizen. Click No on the two errors that ask if you want to see more information. The launcher still works.</li>
@@ -134,13 +134,13 @@
 
     <h2>Apps that start checked</h2>
     <ul class="works">
+      <li>MangoHud and vkBasalt are already on the disk.</li>
       <li>Discord</li>
       <li>Element</li>
       <li>Heroic. Epic, GOG, and Amazon, besides the dedicated launchers.</li>
       <li>Bottles</li>
       <li>OBS Studio, plus the capture plugins that come with it</li>
       <li>GOverlay</li>
-      <li>MangoHud and vkBasalt are already on the disk.</li>
       <li>Easy Effects</li>
       <li>Piper, for the mouse</li>
       <li>OpenRGB, for the lights</li>
@@ -174,6 +174,13 @@
 
     <h2>The installer</h2>
     <ul class="works">
+      <li>Completing the install runs once on the new desktop. It connects, downloads what you checked, and sets up the launchers one at a time.</li>
+      <li>The lines include "Installing the launchers." after "Installing what you checked." when a launcher is checked. Spawn and Game Jolt start checked, so that line normally appears.</li>
+      <li>If the graphics driver key was not enrolled, WASD says so. NVIDIA, controller, and camera drivers stay unloaded. The steps are on the <a href="/mok">Secure Boot page</a>. The boot settings stay as they are.</li>
+      <li>When the installer has a drive's serial, WWN, and size, it checks those too, so two drives with the same name stay distinct.</li>
+      <li>The password, the apps, the Wi-Fi network, and the agents can only be chosen once. A shortcut in the home folder is left alone when those files are written.</li>
+      <li>If you are reinstalling and the saved choices are on the games drive, the first window lists them. One click installs with those settings. The other button starts over. There is no password popup. It can read the file even when that drive is not mounted yet.</li>
+      <li>When that one click keeps the games drive, and the drive is ext4, btrfs, or xfs, the previous home directory comes back. Downloads is left out when the drive does not have room. The copy on the games drive is removed after that. Starting over warns that the home on this disk is wiped.</li>
       <li>Your name, the computer's name, and a character for the login screen. Click the character again to clear it.</li>
       <li>Password is a checkbox. Leave it off to login automatically.</li>
       <li>With no password, Completing the install makes an encryption key without asking, so Proton Mail and the other apps can store their secrets. That key is not a screen lock.</li>
@@ -190,34 +197,27 @@
       <li>You check "I read the order" before anything is erased.</li>
       <li>BitLocker, Fast Startup, and a hibernated Windows drive are called out. Those block using that drive for games.</li>
       <li>Secure Boot still needs Enroll MOK. The password is universalblue.</li>
-      <li>If the graphics driver key was not enrolled, WASD says so. NVIDIA, controller, and camera drivers stay unloaded. The steps are on the <a href="/mok">Secure Boot page</a>. The boot settings stay as they are.</li>
-      <li>When the installer has a drive's serial, WWN, and size, it checks those too, so two drives with the same name stay distinct.</li>
       <li>Windows on a drive you did not erase gets a line on the boot menu. WASD stays the default. The menu waits 5 seconds.</li>
-      <li>If you are reinstalling and the saved choices are on the games drive, the first window lists them. One click installs with those settings. The other button starts over. There is no password popup. It can read the file even when that drive is not mounted yet.</li>
-      <li>When that one click keeps the games drive, and the drive is ext4, btrfs, or xfs, the previous home directory comes back. Downloads is left out when the drive does not have room. The copy on the games drive is removed after that. Starting over warns that the home on this disk is wiped.</li>
-      <li>Completing the install runs once on the new desktop. It connects, downloads what you checked, and sets up the launchers one at a time.</li>
-      <li>The lines include "Installing the launchers." after "Installing what you checked." when a launcher is checked. Spawn and Game Jolt start checked, so that line normally appears.</li>
-      <li>The password, the apps, the Wi-Fi network, and the agents can only be chosen once. A shortcut in the home folder is left alone when those files are written.</li>
     </ul>
 
     <h2>The desktop, after you are in</h2>
     <ul class="works">
+      <li>Anton is installed. A program that asks for Impact, or for Impact Condensed, gets Anton. The family name stays Anton.</li>
+      <li>Brave can read Pictures, Documents, Videos, a USB stick, and a drive mounted under /mnt or /var/mnt.</li>
+      <li>A text login says Welcome to WASD, and that WASD is based on Bazzite.</li>
+      <li>/boot stays mounted, so an update can keep downloading.</li>
       <li>Opening a terminal shows the menu W, drawn large, with the system stats beside it.</li>
       <li>Grok uses the terminal theme, so the rest of the window stays see-through. The band behind a sent message stays solid.</li>
+      <li>A leftover GnuPG lock is cleared before the wallet opens, so the key still opens after a reboot.</li>
+      <li>For Easy Anti-Cheat, kexec is off at boot, kernel lockdown is integrity, and an Intel PC turns the IOMMU on. The command line does not set IOMMU passthrough. Secure Boot and TPM stay settings in the firmware.</li>
       <li>Whenever you restart, it remembers the apps you had open and reopens them when you log back in.</li>
       <li>Brave does the same with your tabs.</li>
       <li>Brave starts at wasd.run. You can change the homepage. The promo tabs stay off.</li>
-      <li>Brave can read Pictures, Documents, Videos, a USB stick, and a drive mounted under /mnt or /var/mnt.</li>
-      <li>A text login says Welcome to WASD, and that WASD is based on Bazzite.</li>
-      <li>Anton is installed. A program that asks for Impact, or for Impact Condensed, gets Anton. The family name stays Anton.</li>
       <li>The clock is 12-hour. The time zone starts as Pacific. Both can be changed.</li>
       <li>The screen locks after 5 minutes. At 15 minutes it dims and turns off. Plugged in, it stays awake.</li>
       <li>While a Steam game is open, or a game from WASD Launchers, the screen stays on. It goes back to the normal timers when the game closes.</li>
       <li>The wallet does not stop you with a first-run question. Element can store its secrets there.</li>
-      <li>A leftover GnuPG lock is cleared before the wallet opens, so the key still opens after a reboot.</li>
-      <li>For Easy Anti-Cheat, kexec is off at boot, kernel lockdown is integrity, and an Intel PC turns the IOMMU on. The command line does not set IOMMU passthrough. Secure Boot and TPM stay settings in the firmware.</li>
       <li>The menu name is WASD Updater. It runs Bazzite's updater.</li>
-      <li>/boot stays mounted, so an update can keep downloading.</li>
       <li>The updater downloads the system image. Restart finishes that image.</li>
       <li>There is an AMD and Intel download, and an NVIDIA download.</li>
     </ul>
