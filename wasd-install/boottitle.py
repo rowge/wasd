@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
-"""Name every ostree boot entry WASD.
+"""Name the ostree boot entries WASD.
 
-ostree titles the menu "WASD (ostree:0)". The entry should say WASD
-after install and after a later update. A Windows menu entry is not a
-boot loader snippet, so it is left alone.
+ostree titles the menu "WASD (ostree:0)". The newest entry (the highest
+BLS version, which ostree boots by default) says WASD. Every older one says
+"WASD (previous)", so a rollback can be picked in the menu. A Windows menu
+entry is not a boot loader snippet, so it is left alone. Each entry is
+replaced atomically: a temporary file in the same folder, fsync, rename.
 """
 
 import os
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ENTRY_DIRS = (
@@ -57,8 +60,12 @@ def ostree_entry(text):
     return False
 
 
-def retitle(text):
-    """Return the entry with its title set to WASD, and whether it changed."""
+TITLE = "WASD"
+PREVIOUS_TITLE = "WASD (previous)"
+
+
+def retitle(text, title=TITLE):
+    """Return the entry with its title set, and whether it changed."""
     if not ostree_entry(text):
         return text, False
     newline = text.endswith("\n")
@@ -66,9 +73,9 @@ def retitle(text):
     lines = []
     for line in text.splitlines():
         if line.startswith("title ") or line.startswith("title\t"):
-            if line.strip() != "title WASD":
+            if line.strip() != "title " + title:
                 changed = True
-                line = "title WASD"
+                line = "title " + title
         lines.append(line)
     rendered = "\n".join(lines)
     if newline or not rendered:
@@ -76,18 +83,60 @@ def retitle(text):
     return rendered, changed
 
 
+def entry_order(path, text):
+    """Sort key for one entry. ostree gives the default entry the highest version."""
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) == 2 and parts[0] == "version" and parts[1].isdigit():
+            return int(parts[1])
+    match = re.match(r"^ostree-([0-9]+)", path.name)
+    return int(match.group(1)) if match else 0
+
+
+def replace_file(path, text):
+    """Write a temporary file in the same folder, fsync it, then rename it over."""
+    directory = path.parent
+    fd, temporary = tempfile.mkstemp(prefix=".wasd-title-", suffix=".tmp", dir=directory)
+    try:
+        with os.fdopen(fd, "w") as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(temporary, 0o644)
+        os.replace(temporary, path)
+        temporary = None
+        dirfd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(dirfd)
+        finally:
+            os.close(dirfd)
+    finally:
+        if temporary is not None:
+            try:
+                os.unlink(temporary)
+            except OSError:
+                pass
+
+
 def rewrite(root):
     """Set the title of each ostree entry under root. Returns how many changed."""
     changed = 0
     for directory in entry_directories(root):
+        entries = []
         for path in sorted(directory.glob("*.conf")):
             if not path.is_file() or path.is_symlink():
                 continue
             if not path.resolve().is_relative_to(directory):
                 continue
-            updated, did = retitle(path.read_text(errors="replace"))
+            text = path.read_text(errors="replace")
+            if ostree_entry(text):
+                entries.append((entry_order(path, text), path, text))
+        newest = max((order for order, _path, _text in entries), default=None)
+        for order, path, text in entries:
+            title = TITLE if order == newest else PREVIOUS_TITLE
+            updated, did = retitle(text, title)
             if did:
-                path.write_text(updated)
+                replace_file(path, updated)
                 changed += 1
     return changed
 
@@ -220,6 +269,18 @@ def self_check():
             raise SystemExit(f"the boot entry was {text!r}")
         if outside.exists():
             raise SystemExit("the boot title wrote outside the install")
+        newer = sample.replace("version 1", "version 2").replace("boot.1/default/hash/0", "boot.1/default/hash2/0")
+        (folder / "ostree-2.conf").write_text(newer)
+        if rewrite(root) != 2:
+            raise SystemExit("the rollback entry was not renamed")
+        if not (folder / "ostree-2.conf").read_text().startswith("title WASD\n"):
+            raise SystemExit("the newest entry is not WASD")
+        if not (folder / "ostree-1.conf").read_text().startswith("title WASD (previous)\n"):
+            raise SystemExit("the rollback entry cannot be told apart")
+        if any(item.name.startswith(".wasd-title-") for item in folder.iterdir()):
+            raise SystemExit("a temporary boot entry was left behind")
+        if rewrite(root) != 0:
+            raise SystemExit("the boot titles were rewritten twice")
         linked = root / "loader"
         linked.mkdir()
         link = root / "boot/efi"

@@ -900,6 +900,10 @@ def _read_passphrase():
 def connect_main():
     if not _require():
         return 1
+    if _marker_set(apps_marker()):
+        # The apps step is over. Network settings belong to NetworkManager now.
+        print("Those apps were already chosen.", file=sys.stderr)
+        return 1
     try:
         pick = _read_pick_file()
     except ValueError as exc:
@@ -926,6 +930,9 @@ def connect_main():
 
 def address_main():
     if not _require():
+        return 1
+    if _marker_set(apps_marker()):
+        print("Those apps were already chosen.", file=sys.stderr)
         return 1
     try:
         pick = _read_pick_file()

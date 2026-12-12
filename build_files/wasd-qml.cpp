@@ -7,6 +7,7 @@
 #include <QQmlContext>
 #include <QUrl>
 #include <QVariant>
+#include <QtGlobal>
 
 static bool wasdHardcore()
 {
@@ -28,6 +29,11 @@ int main(int argc, char *argv[])
         return 2;
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty(QStringLiteral("WasdHardcore"), QVariant(wasdHardcore()));
+    // WASD Complete's local helper token. It is read once and removed from
+    // the environment, so programs this window starts do not inherit it.
+    const QByteArray helperToken = qgetenv("WASD_HELPER_TOKEN");
+    qunsetenv("WASD_HELPER_TOKEN");
+    engine.rootContext()->setContextProperty(QStringLiteral("WasdHelperToken"), QString::fromLatin1(helperToken));
     engine.load(QUrl::fromLocalFile(QString::fromLocal8Bit(argv[1])));
     if (engine.rootObjects().isEmpty())
         return 1;

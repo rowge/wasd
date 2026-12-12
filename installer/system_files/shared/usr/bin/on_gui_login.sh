@@ -36,11 +36,11 @@ else
 fi
 serve_docs
    if is_swedish_locale; then
-       text="Du behöver <b>minst 8 GB systemminne</b> för att installera Bazzite.\n\nInstallationen misslyckas troligen med 4 GB minne eller mindre.\n\nIdentifierad mängd minne: $gb_memory\n\nLäs <a href=\"http://127.0.0.1:1290/Gaming/Hardware_compatibility_for_gaming/#minimum-system-requirements\">dokumentationen</a> om Bazzites lägsta systemkrav."
+       text="Du behöver <b>minst 8 GB systemminne</b> för att installera Bazzite.\n\nInstallationen misslyckas troligen med 4 GB minne eller mindre.\n\nIdentifierad mängd minne: $gb_memory\n\nLäs <a href=\"https://docs.bazzite.gg/Gaming/Hardware_compatibility_for_gaming/#minimum-system-requirements\">dokumentationen</a> om Bazzites lägsta systemkrav."
        title="För lite minne"
        shutdown_button="Stäng av"
    else
-       text="You need <b>at least 8GB of system memory</b>  to install Bazzite. \n\n Installation with 4GB or less memory will likely fail.\n\nDetected amount of memory: $gb_memory\n\n Please read <a href=\"http://127.0.0.1:1290/Gaming/Hardware_compatibility_for_gaming/#minimum-system-requirements\">here</a> about minimum system requirements for Bazzite."
+       text="You need <b>at least 8GB of system memory</b>  to install Bazzite. \n\n Installation with 4GB or less memory will likely fail.\n\nDetected amount of memory: $gb_memory\n\n Please read <a href=\"https://docs.bazzite.gg/Gaming/Hardware_compatibility_for_gaming/#minimum-system-requirements\">here</a> about minimum system requirements for Bazzite."
        title="Not enough memory"
        shutdown_button="Shutdown"
    fi
@@ -54,6 +54,9 @@ serve_docs
 done
 }
 serve_docs() {
+    # The image no longer ships Bazzite's offline manual; the links in these
+    # warnings point at docs.bazzite.gg. Serve the copy only if one exists.
+    [[ -d /usr/share/ublue-os/docs/html ]] || return 0
     ADDRESS=127.0.0.1
     PORT=1290
     { python -m http.server -b $ADDRESS $PORT -d /usr/share/ublue-os/docs/html; } >/dev/null 2>&1 &
@@ -122,7 +125,7 @@ nvidia_hardware_helper() {
         recommend_nvidia_deck="Unless you're a Linux driver developer, or looking for a known-broken toy to play with, we <b>strongly recommend</b> using one of our Desktop images without Steam Gaming Mode."
         heading_unsupported="<b>Unsupported Graphics Card</b>\n"
         detected_unsupported="We've detected you're using a now unsupported NVIDIA GPU.\nUnfortunately, we cannot provide good support for your hardware ourselves.\n"
-        recommend_unsupported="Please read our <a href=\"http://127.0.0.1:1290/General/FAQ/#will-support-for-much-older-nvidia-graphics-cards-be-added\"><b>documentation</b></a> for more information.\n"
+        recommend_unsupported="Please read our <a href=\"https://docs.bazzite.gg/General/FAQ/#will-support-for-much-older-nvidia-graphics-cards-be-added\"><b>documentation</b></a> for more information.\n"
         heading_unknown="<b>Unknown Graphics Card</b>\n"
         detected_unknown="We could not identify your NVIDIA graphics card.\n"
         recommend_unknown="It is not recommended to install Bazzite as we cannot guarantee your hardware will work."
@@ -142,7 +145,7 @@ nvidia_hardware_helper() {
             recommend_nvidia_deck="Om du inte utvecklar Linux-drivrutiner eller vill experimentera med något som är känt för att inte fungera, <b>rekommenderar vi starkt</b> en av våra skrivbordsavbildningar utan Steams spelläge."
             heading_unsupported="<b>Grafikkortet stöds inte</b>\n"
             detected_unsupported="Vi har identifierat att du använder en Nvidia-GPU som inte längre stöds.\nTyvärr kan vi inte själva ge bra stöd för din maskinvara.\n"
-            recommend_unsupported="Läs vår <a href=\"http://127.0.0.1:1290/General/FAQ/#will-support-for-much-older-nvidia-graphics-cards-be-added\"><b>dokumentation</b></a> för mer information.\n"
+            recommend_unsupported="Läs vår <a href=\"https://docs.bazzite.gg/General/FAQ/#will-support-for-much-older-nvidia-graphics-cards-be-added\"><b>dokumentation</b></a> för mer information.\n"
             heading_unknown="<b>Okänt grafikkort</b>\n"
             detected_unknown="Vi kunde inte identifiera din Nvidia-GPU.\n"
             recommend_unknown="Vi rekommenderar inte att du installerar Bazzite, eftersom vi inte kan garantera att din maskinvara fungerar."
@@ -231,9 +234,9 @@ for device in "${!mount[@]}"; do
             grub=("$dir"/grub*.efi)
             (( ! ${#grub[@]} )) && continue
             if [[ "$BAZZITE_INSTALLER_LOCALE" == sv* ]]; then
-                echo "GRUB-starthanteraren verkar vara installerad på $device vid ${dir#$mnt}\nBazzite <a href=\"http://127.0.0.1:1290/General/Installation_Guide/troubleshoot_guide/#error-code-1\">har inte stöd för dubbelstart med någon annan Linux-installation.</a>\nInstallationer på denna disk som försöker återanvända EFI-partitionen kommer att misslyckas.\nInstallera antingen Bazzite på en annan disk eller ta bort denna partition eller starthanterare.\n\nSe <a href=\"http://127.0.0.1:1290/General/Installation_Guide/troubleshoot_guide/#how-to-remove-an-orphaned-copy-of-grub\">dokumentationen</a> för anvisningar.\n"
+                echo "GRUB-starthanteraren verkar vara installerad på $device vid ${dir#$mnt}\nBazzite <a href=\"https://docs.bazzite.gg/General/Installation_Guide/troubleshoot_guide/#error-code-1\">har inte stöd för dubbelstart med någon annan Linux-installation.</a>\nInstallationer på denna disk som försöker återanvända EFI-partitionen kommer att misslyckas.\nInstallera antingen Bazzite på en annan disk eller ta bort denna partition eller starthanterare.\n\nSe <a href=\"https://docs.bazzite.gg/General/Installation_Guide/troubleshoot_guide/#how-to-remove-an-orphaned-copy-of-grub\">dokumentationen</a> för anvisningar.\n"
             else
-                echo "The GRUB bootloader seems to be installed on $device at ${dir#$mnt}\nBazzite <a href=\"http://127.0.0.1:1290/General/Installation_Guide/troubleshoot_guide/#error-code-1\">does not support dual boot with any other Linux installation.</a> \nInstalls to this disk that attempt to reuse this EFI partition will fail.\nEither Bazzite must be installed to a different disk, or this partition or boot loader must be removed.\n\nPlease see the <a href=\"http://127.0.0.1:1290/General/Installation_Guide/troubleshoot_guide/#how-to-remove-an-orphaned-copy-of-grub\">documentation</a> for instructions.\n"
+                echo "The GRUB bootloader seems to be installed on $device at ${dir#$mnt}\nBazzite <a href=\"https://docs.bazzite.gg/General/Installation_Guide/troubleshoot_guide/#error-code-1\">does not support dual boot with any other Linux installation.</a> \nInstalls to this disk that attempt to reuse this EFI partition will fail.\nEither Bazzite must be installed to a different disk, or this partition or boot loader must be removed.\n\nPlease see the <a href=\"https://docs.bazzite.gg/General/Installation_Guide/troubleshoot_guide/#how-to-remove-an-orphaned-copy-of-grub\">documentation</a> for instructions.\n"
             fi
         done
     ' || true)

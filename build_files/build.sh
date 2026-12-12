@@ -3,6 +3,40 @@
 set -ouex pipefail
 
 cp -avf /ctx/system_files/. /
+
+# Later updates are checked against the WASD signing key. The workflow signs
+# every pushed image with the key that matches cosign.pub. The installer
+# records ostree-image-signed, so bootc and rpm-ostree check that signature.
+install -D -m 0644 /ctx/cosign.pub /etc/pki/containers/wasd.pub
+mkdir -p /etc/containers/registries.d
+cat > /etc/containers/registries.d/wasd.yaml << 'EOF'
+docker:
+  ghcr.io/rowge:
+    use-sigstore-attachments: true
+EOF
+python3 - << 'PY'
+import json
+
+path = "/etc/containers/policy.json"
+with open(path, encoding="utf-8") as handle:
+    policy = json.load(handle)
+docker = policy.setdefault("transports", {}).setdefault("docker", {})
+rule = [
+    {
+        "type": "sigstoreSigned",
+        "keyPath": "/etc/pki/containers/wasd.pub",
+        "signedIdentity": {"type": "matchRepository"},
+    }
+]
+for repo in ("ghcr.io/rowge/wasd", "ghcr.io/rowge/wasd-nvidia"):
+    docker[repo] = rule
+with open(path, "w", encoding="utf-8") as handle:
+    json.dump(policy, handle, indent=4)
+    handle.write("\n")
+PY
+cmp /ctx/cosign.pub /etc/pki/containers/wasd.pub
+grep -q 'use-sigstore-attachments: true' /etc/containers/registries.d/wasd.yaml
+python3 -c 'import json,sys; d=json.load(open("/etc/containers/policy.json"))["transports"]["docker"]; sys.exit(0 if all(d.get(r,[{}])[0].get("type")=="sigstoreSigned" for r in ("ghcr.io/rowge/wasd","ghcr.io/rowge/wasd-nvidia")) else 1)'
 bash /usr/lib/dracut/modules.d/90wasd-plymouth/module-setup.sh --self-check
 
 # Fortnite's anti-cheat requires these on the kernel command line.
@@ -206,11 +240,9 @@ install -m 0755 /ctx/wasd-install/windowsboot.py /usr/libexec/wasd-windows-boot
 install -m 0755 /ctx/wasd-install/boottitle.py /usr/libexec/wasd-boot-title
 install -m 0644 /ctx/wasd-install/boottitle.py /usr/libexec/boottitle.py
 install -d /usr/lib/systemd/system/multi-user.target.wants
-install -d /usr/lib/systemd/system/ostree-finalize-staged.service.wants
 ln -sfn ../wasd-windows-boot.service /usr/lib/systemd/system/multi-user.target.wants/wasd-windows-boot.service
 ln -sfn ../wasd-mok-warn.service /usr/lib/systemd/system/multi-user.target.wants/wasd-mok-warn.service
 ln -sfn ../wasd-boot-title.service /usr/lib/systemd/system/multi-user.target.wants/wasd-boot-title.service
-ln -sfn ../wasd-boot-title-finalize.service /usr/lib/systemd/system/ostree-finalize-staged.service.wants/wasd-boot-title-finalize.service
 install -m 0755 /ctx/wasd-install/complete.py /usr/bin/wasd-complete
 install -m 0755 /ctx/wasd-install/steamlib.py /usr/libexec/wasd-steam-library
 /usr/libexec/wasd-steam-library --self-check
@@ -803,7 +835,22 @@ if grep -F 'ostree/0/1/0' /usr/libexec/wasd-erase >/dev/null; then
 fi
 test -s /usr/share/polkit-1/actions/org.wasd.erase.policy
 grep -F '/usr/libexec/wasd-erase' /usr/share/polkit-1/actions/org.wasd.erase.policy >/dev/null
-grep -F '<allow_active>yes</allow_active>' /usr/share/polkit-1/actions/org.wasd.erase.policy >/dev/null
+grep -F '<allow_active>auth_admin_keep</allow_active>' /usr/share/polkit-1/actions/org.wasd.erase.policy >/dev/null
+# No WASD helper runs as root without a password. The first-boot steps and
+# the live USB installer are allowed by the rule below, once per marker.
+if grep -l '<allow_active>yes</allow_active>' /usr/share/polkit-1/actions/org.wasd.*.policy; then
+    echo "a WASD polkit action allows root without a password" >&2
+    exit 1
+fi
+firstboot_rules=/usr/share/polkit-1/rules.d/50-wasd-firstboot.rules
+test -s "$firstboot_rules"
+for marker in look-set password-set wifi-set apps-set agents-set; do
+    grep -qF "/etc/wasd/$marker" "$firstboot_rules"
+done
+if grep -qF '"org.wasd.look"' "$firstboot_rules"; then
+    echo "WASD Look must ask for a password" >&2
+    exit 1
+fi
 grep -F -- '--install' /usr/share/polkit-1/actions/org.wasd.erase.policy >/dev/null
 test -x /usr/libexec/wasd-live-info
 test -x /usr/libexec/wasd-set-password
@@ -825,9 +872,11 @@ test -L /usr/lib/systemd/system/multi-user.target.wants/wasd-mok-warn.service
 test -x /usr/libexec/wasd-boot-title
 test -s /usr/libexec/boottitle.py
 test -s /usr/lib/systemd/system/wasd-boot-title.service
-test -s /usr/lib/systemd/system/wasd-boot-title-finalize.service
+# ostree writes the new entry at shutdown. wasd-boot-title.service names it
+# on the next boot; a unit tied to ostree-finalize-staged ran too early.
+test ! -e /usr/lib/systemd/system/wasd-boot-title-finalize.service
 test -L /usr/lib/systemd/system/multi-user.target.wants/wasd-boot-title.service
-test -L /usr/lib/systemd/system/ostree-finalize-staged.service.wants/wasd-boot-title-finalize.service
+test ! -e /usr/lib/systemd/system/ostree-finalize-staged.service.wants/wasd-boot-title-finalize.service
 test -s /usr/lib/systemd/system/boot.automount.d/wasd-idle.conf
 grep -q '^TimeoutIdleSec=0$' /usr/lib/systemd/system/boot.automount.d/wasd-idle.conf
 shutdown_mount=/usr/lib/systemd/system/usr-share-plymouth-themes-wasd-background.png.mount
@@ -1067,7 +1116,15 @@ while read -r name; do
     [[ -n $name && $name != tesseract-langpack-eng ]] && trim_pkgs+=("$name")
 done < <(rpm -qa --qf '%{NAME}\n' | grep -E '^tesseract-langpack-' | sort -u)
 if ((${#trim_pkgs[@]})); then
+    before_trim=$(rpm -qa --qf '%{NAME}\n' | sort -u)
     dnf5 -y remove --setopt=clean_requirements_on_remove=False "${trim_pkgs[@]}"
+    # Removing a package also removes what depends on it. Only the trim list may go.
+    extra_removed=$(comm -23 <(printf '%s\n' "$before_trim") \
+        <(rpm -qa --qf '%{NAME}\n' | sort -u) | grep -vxF -f <(printf '%s\n' "${trim_pkgs[@]}") || true)
+    if [[ -n $extra_removed ]]; then
+        echo "the image trim also removed: ${extra_removed//$'\n'/ }" >&2
+        exit 1
+    fi
 fi
 for name in "${trim_pkgs[@]}"; do
     if rpm -q "$name" >/dev/null 2>&1; then
@@ -1246,6 +1303,7 @@ APPS_FILES = (
     "/usr/share/polkit-1/actions/org.wasd.look.policy",
     "/usr/share/polkit-1/actions/org.wasd.password.policy",
     "/usr/share/polkit-1/actions/org.wasd.wifi.policy",
+    "/usr/share/polkit-1/rules.d/50-wasd-firstboot.rules",
     "/usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/zz-wasd-wallpaper.js",
     "/usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/zz-wasd-wallpaper-screen.js",
     "/etc/xdg/autostart/wasd-game-power.desktop",
@@ -1272,9 +1330,7 @@ CLEAR_FILES = (
     "/usr/libexec/wasd-boot-title",
     "/usr/libexec/boottitle.py",
     "/usr/lib/systemd/system/wasd-boot-title.service",
-    "/usr/lib/systemd/system/wasd-boot-title-finalize.service",
     "/usr/lib/systemd/system/multi-user.target.wants/wasd-boot-title.service",
-    "/usr/lib/systemd/system/ostree-finalize-staged.service.wants/wasd-boot-title-finalize.service",
     "/usr/lib/systemd/system/boot.automount.d/wasd-idle.conf",
     # Drops a stale keybox lock before the wallet opens. The wants entry is a symlink.
     "/usr/libexec/wasd-keybox-lock",
@@ -1336,6 +1392,7 @@ OWNED_GLOBS = (
     "/usr/share/applications/wasd-*",
     "/usr/share/applications/io.github.rfrench3.bazzite-updater.desktop",
     "/usr/share/polkit-1/actions/org.wasd.*.policy",
+    "/usr/share/polkit-1/rules.d/*-wasd-*.rules",
     "/usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/zz-wasd-*.js",
     "/usr/lib/systemd/system/wasd-*.service",
     "/usr/lib/systemd/system/*.wants/wasd-*",

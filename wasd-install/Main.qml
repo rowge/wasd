@@ -320,6 +320,7 @@ Window {
         const xhr = new XMLHttpRequest()
         xhr.timeout = 8000
         xhr.open("GET", "http://127.0.0.1:8765/devices")
+        xhr.setRequestHeader("X-WASD-Token", typeof WasdHelperToken !== "undefined" && WasdHelperToken ? WasdHelperToken : "")
         xhr.onreadystatechange = function() {
             if (xhr.readyState !== XMLHttpRequest.DONE || xhr.status !== 200)
                 return
@@ -340,6 +341,7 @@ Window {
         const xhr = new XMLHttpRequest()
         xhr.timeout = rescan ? 25000 : 8000
         xhr.open("GET", "http://127.0.0.1:8765" + (rescan ? "/status?rescan=1" : "/status"))
+        xhr.setRequestHeader("X-WASD-Token", typeof WasdHelperToken !== "undefined" && WasdHelperToken ? WasdHelperToken : "")
         xhr.onreadystatechange = function() {
             if (xhr.readyState !== XMLHttpRequest.DONE || serial !== win.networkSerial)
                 return
@@ -515,6 +517,7 @@ Window {
         const xhr = new XMLHttpRequest()
         xhr.timeout = 25000
         xhr.open(method, "http://127.0.0.1:8765" + path)
+        xhr.setRequestHeader("X-WASD-Token", typeof WasdHelperToken !== "undefined" && WasdHelperToken ? WasdHelperToken : "")
         xhr.onreadystatechange = function() {
             if (xhr.readyState !== XMLHttpRequest.DONE)
                 return

@@ -104,7 +104,7 @@ class Game:
         self.label = label or source
 
     def launch_options(self):
-        return " ".join(shlex.quote(str(item)) for item in self.args)
+        return " ".join(steam_quote(str(item)) for item in self.args)
 
     def exe_field(self):
         return '"' + self.exe + '"'
@@ -881,6 +881,40 @@ def rom_root(root):
     return Path(root) / "roms"
 
 
+_STEAM_PLAIN = re.compile(r"^[A-Za-z0-9_@%+=:,./-]+$")
+
+
+def steam_quote(item):
+    """One launch-option argument.
+
+    Steam splits LaunchOptions on spaces and honors double quotes; a POSIX
+    shell does too. Single quotes (shlex.quote) break on a name such as
+    "Kirby's Adventure.nes" when Steam does its own split, so double quotes
+    are used, with the shell's special characters escaped.
+    """
+    if item and _STEAM_PLAIN.fullmatch(item):
+        return item
+    escaped = "".join("\\" + char if char in '\\"$`' else char for char in item)
+    return '"' + escaped + '"'
+
+
+def games_drive_missing(fstab="/etc/fstab", mount="/games"):
+    """True when this install has a games drive in fstab that is not mounted.
+
+    Then the library falls back to ~/Games, where the ROM folders are empty,
+    and every ROM shortcut would look removed. ROMs are left alone instead.
+    """
+    try:
+        text = Path(fstab).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    listed = any(
+        len(parts) >= 2 and not parts[0].startswith("#") and parts[1] == mount
+        for parts in (line.split() for line in text.splitlines())
+    )
+    return listed and not os.path.ismount(mount)
+
+
 def ensure_rom_folders(root):
     """Make /games/roms/<system>. A link in the way is left alone."""
     roms = rom_root(root)
@@ -963,6 +997,8 @@ def _rom_game(system, key_path, roms, name):
 def scan_roms(scan):
     roms = rom_root(scan.root)
     if roms.is_symlink() or not roms.is_dir():
+        return
+    if not os.environ.get("WASD_GAMES_ROOT") and games_drive_missing():
         return
     for system, info in SYSTEMS.items():
         folder = roms / system
@@ -1257,7 +1293,8 @@ def fetch_art(home, games, state, fetch_bytes=real_fetch_bytes, budget=ART_BUDGE
 def scan_main(home, root, quick=False, running=None):
     home = Path(home)
     root = Path(root)
-    ensure_rom_folders(root)
+    if os.environ.get("WASD_GAMES_ROOT") or not games_drive_missing():
+        ensure_rom_folders(root)
     found = find_games(home, root)
     state = load_state(home)
     if running is None:
@@ -1358,6 +1395,19 @@ def self_check():
     import tempfile
 
     os.environ["WASD_SELF_CHECK"] = "1"
+    for name in ("Kirby's Adventure.nes", 'Say "hi" $HOME `x`.nes', "/games/roms/nes/plain.nes"):
+        echoed = subprocess.run(["sh", "-c", "printf %s " + steam_quote(name)], capture_output=True, text=True).stdout
+        if echoed != name or steam_quote(name).startswith("'"):
+            raise SystemExit(f"a ROM name was not quoted for Steam: {steam_quote(name)}")
+    with tempfile.TemporaryDirectory(prefix="wasd-fstab-") as raw:
+        fstab = Path(raw) / "fstab"
+        drive = str(Path(raw) / "games")
+        fstab.write_text(f"UUID=1 / btrfs defaults 0 0\nUUID=2 {drive} btrfs defaults,nofail 0 0\n")
+        if not games_drive_missing(fstab, drive):
+            raise SystemExit("an unmounted games drive was not noticed")
+        fstab.write_text("UUID=1 / btrfs defaults 0 0\n")
+        if games_drive_missing(fstab, drive):
+            raise SystemExit("a computer without a games drive skipped its ROMs")
     with tempfile.TemporaryDirectory(prefix="wasd-library-") as raw:
         base = Path(raw)
         home = base / "home"

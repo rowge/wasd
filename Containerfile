@@ -2,6 +2,7 @@
 ARG BASE_IMAGE
 FROM scratch AS ctx
 COPY build_files /
+COPY cosign.pub /cosign.pub
 COPY system_files /system_files
 COPY wasd-wallpapers /wasd-wallpapers
 COPY wasd-icons /wasd-icons

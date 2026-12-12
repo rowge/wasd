@@ -672,7 +672,7 @@ def _mount_root(name):
     mounted = False
     try:
         result = subprocess.run(
-            ["mount", "-o", "ro", str(device), str(mountpoint)],
+            ["mount", "-o", "ro,nosuid,nodev,noexec", str(device), str(mountpoint)],
             capture_output=True,
             text=True,
         )

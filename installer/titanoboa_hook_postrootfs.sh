@@ -73,9 +73,20 @@ SECUREBOOT_DOC_URL_QR="/usr/share/ublue-os/secure_boot_qr.png"
 
 echo "WASD release $VERSION_ID ($VERSION_CODENAME)" >/etc/system-release
 
-# Secureboot Key Fetch
+# Secure Boot key. The image already ships the Universal Blue akmods key
+# that signs its kernel modules; wasd-mok-warn checks that same file. The
+# download is only a fallback, and an error page or a non-certificate fails.
 mkdir -p /usr/share/ublue-os
-curl -Lo /usr/share/ublue-os/sb_pubkey.der "$sbkey"
+local_sbkey=/usr/share/ublue-os/etc/pki/akmods/certs/akmods-ublue.der
+if [[ -s $local_sbkey && ! -L $local_sbkey ]]; then
+    install -m 0644 "$local_sbkey" /usr/share/ublue-os/sb_pubkey.der
+else
+    curl -fsSL --retry 3 -o /usr/share/ublue-os/sb_pubkey.der "$sbkey"
+fi
+test -s /usr/share/ublue-os/sb_pubkey.der
+if command -v openssl >/dev/null 2>&1; then
+    openssl x509 -inform der -in /usr/share/ublue-os/sb_pubkey.der -noout
+fi
 
 # Default Kickstart
 cat <<EOF >>/usr/share/anaconda/interactive-defaults.ks

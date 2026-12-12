@@ -17,8 +17,10 @@ import os
 import pwd
 import re
 import shutil
+import stat
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 FILE_NAME = re.compile(r"^[A-Za-z0-9._-]+$")
@@ -50,6 +52,7 @@ LOOK_MESSAGES = {
     "The wallpaper did not change.",
     "Could not prepare the loading picture.",
     "Choose the look again.",
+    "The desktop was already set.",
 }
 
 
@@ -135,12 +138,150 @@ def parse_defaults(text):
     return sections
 
 
+# Root writes never follow a link. Each path is opened one name at a time
+# from a trusted base: the target root, or the user's home. A link, or a
+# file that is not a regular file, is refused. Files under the home are
+# owned by that user; files under the root stay root's.
+_BASES = []
+CHOICES_FILE = Path("/etc/wasd/choices.json")
+
+
+def trust_bases(root, home, user):
+    del _BASES[:]
+    uid = gid = None
+    if os.geteuid() == 0 and user:
+        try:
+            record = pwd.getpwnam(user)
+        except KeyError as exc:
+            raise LookError("The desktop was not set.") from exc
+        uid, gid = record.pw_uid, record.pw_gid
+    if home is not None:
+        _BASES.append((Path(os.path.abspath(str(home))), uid, gid))
+    _BASES.append((Path(os.path.abspath(str(root))), None, None))
+
+
+def _target(path):
+    raw = Path(os.path.abspath(str(path)))
+    best = None
+    for base, uid, gid in _BASES:
+        if base in raw.parents and (best is None or len(base.parts) > len(best[0].parts)):
+            best = (base, uid, gid)
+    if best is None:
+        # Only the self-check calls the writers without apply_look.
+        return raw.parent, (raw.name,), None, None
+    base, uid, gid = best
+    parts = raw.relative_to(base).parts
+    if not parts or any(part in {"", ".", ".."} for part in parts):
+        raise LookError("The desktop was not set.")
+    return base, parts, uid, gid
+
+
+def _open_dir(base, parts, create, uid, gid):
+    if create:
+        Path(base).mkdir(parents=True, exist_ok=True)
+    fd = os.open(str(base), os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+    try:
+        for part in parts:
+            try:
+                nxt = os.open(part, flags, dir_fd=fd)
+            except FileNotFoundError:
+                if not create:
+                    raise
+                try:
+                    os.mkdir(part, 0o755, dir_fd=fd)
+                    nxt = os.open(part, flags, dir_fd=fd)
+                    if uid is not None:
+                        os.fchown(nxt, uid, gid)
+                except OSError as exc:
+                    raise LookError("The desktop was not set.") from exc
+            except OSError as exc:
+                raise LookError("The desktop was not set.") from exc
+            os.close(fd)
+            fd = nxt
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def safe_read_text(path, limit=4 * 1024 * 1024):
+    base, parts, uid, _gid = _target(path)
+    try:
+        parent = _open_dir(base, parts[:-1], False, None, None)
+    except FileNotFoundError:
+        return ""
+    try:
+        try:
+            info = os.lstat(parts[-1], dir_fd=parent)
+        except FileNotFoundError:
+            return ""
+        if not stat.S_ISREG(info.st_mode):
+            raise LookError("The desktop was not set.")
+        if uid is not None and info.st_nlink > 1:
+            raise LookError("The desktop was not set.")
+        if info.st_size > limit:
+            raise LookError("The desktop was not set.")
+        fd = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=parent)
+        try:
+            return os.read(fd, limit).decode("utf-8", "replace")
+        finally:
+            os.close(fd)
+    finally:
+        os.close(parent)
+
+
+def safe_write(path, data, mode=0o644, exclusive=False):
+    base, parts, uid, gid = _target(path)
+    parent = _open_dir(base, parts[:-1], True, uid, gid)
+    name = parts[-1]
+    temporary = None
+    fd = None
+    try:
+        try:
+            info = os.lstat(name, dir_fd=parent)
+        except FileNotFoundError:
+            info = None
+        if info is not None and (exclusive or not stat.S_ISREG(info.st_mode)):
+            raise LookError("The desktop was not set.")
+        temporary = f".{name}.{os.getpid()}.wasd"
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
+        fd = os.open(temporary, flags, 0o600, dir_fd=parent)
+        view = bytes(data)
+        while view:
+            view = view[os.write(fd, view):]
+        os.fchmod(fd, mode)
+        if uid is not None:
+            os.fchown(fd, uid, gid)
+        os.fsync(fd)
+        os.close(fd)
+        fd = None
+        if exclusive:
+            os.link(temporary, name, src_dir_fd=parent, dst_dir_fd=parent, follow_symlinks=False)
+            os.unlink(temporary, dir_fd=parent)
+        else:
+            os.rename(temporary, name, src_dir_fd=parent, dst_dir_fd=parent)
+        temporary = None
+    except OSError as exc:
+        raise LookError("The desktop was not set.") from exc
+    finally:
+        if fd is not None:
+            os.close(fd)
+        if temporary is not None:
+            try:
+                os.unlink(temporary, dir_fd=parent)
+            except OSError:
+                pass
+        os.close(parent)
+
+
 def read_config(path):
     groups = {}
     order = []
     current = None
-    if path.is_file():
-        for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
+    text = safe_read_text(path)
+    if text:
+        for raw in text.splitlines():
             line = raw.strip()
             if line.startswith("[") and line.endswith("]") and "][" not in line:
                 current = line[1:-1]
@@ -166,8 +307,7 @@ def write_config(path, groups, order):
         lines.append(f"[{group}]")
         for key, value in groups.get(group, []):
             lines.append(f"{key}={value}")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
+    safe_write(path, ("\n".join(lines) + ("\n" if lines else "")).encode("utf-8"))
 
 
 def set_keys(path, group, updates):
@@ -192,38 +332,9 @@ def skipped_pair(group, key, value):
     return False
 
 
-def own(path, user):
-    if os.geteuid() != 0 or not user:
-        return
-    try:
-        record = pwd.getpwnam(user)
-    except KeyError:
-        return
-    try:
-        os.chown(path, record.pw_uid, record.pw_gid)
-    except OSError:
-        return
-
-
-def own_under(home, path, user):
-    if os.geteuid() != 0 or not user:
-        return
-    home = home.resolve()
-    current = path.resolve()
-    chain = []
-    while current != home and home in current.parents:
-        chain.append(current)
-        current = current.parent
-    for item in reversed(chain):
-        own(item, user)
-
-
 def write_text(path, text, user, home, mode=0o644):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
-    os.chmod(path, mode)
-    if home is not None and home in path.parents:
-        own_under(home, path, user)
+    """Write one file. Ownership follows the trusted base (see safe_write)."""
+    safe_write(path, text.encode("utf-8"), mode)
 
 
 def config_bases(root, home):
@@ -249,7 +360,6 @@ def apply_theme_files(root, home, user, look):
             }
             if updates:
                 set_keys(base / file_name, group, updates)
-                own_under(home, base / file_name, user)
         set_keys(
             base / "kdeglobals",
             "KDE",
@@ -260,12 +370,9 @@ def apply_theme_files(root, home, user, look):
             "KSplash",
             {"Engine": "KSplashQML", "Theme": SPLASH},
         )
-        own_under(home, base / "kdeglobals", user)
-        own_under(home, base / "ksplashrc", user)
         if look["skin"]:
             kvantum = base / "Kvantum/kvantum.kvconfig"
             set_keys(kvantum, "General", {"theme": look["skin"]})
-            own_under(home, kvantum, user)
 
 
 def set_header(text, header, updates):
@@ -303,7 +410,7 @@ def set_header(text, header, updates):
 
 
 def write_lock(path, url, user, home):
-    text = path.read_text(encoding="utf-8") if path.is_file() else ""
+    text = safe_read_text(path)
     text = set_header(text, "[Greeter]", {"WallpaperPlugin": "org.kde.image"})
     text = set_header(
         text,
@@ -359,9 +466,7 @@ def record_loading_name(root, source):
     if not safe_file(name):
         raise LookError("Could not prepare the loading picture.")
     path = Path(root) / "etc/wasd/loading-name"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(name + "\n", encoding="utf-8")
-    os.chmod(path, 0o644)
+    safe_write(path, (name + "\n").encode("utf-8"))
     return path
 
 
@@ -394,26 +499,26 @@ def show_shutdown_picture(root):
 
 def prepare_loading(root, source):
     dest = root / "etc/wasd/loading-background.png"
-    dest.parent.mkdir(parents=True, exist_ok=True)
     if source.suffix.lower() == ".png":
-        dest.write_bytes(source.read_bytes())
-        os.chmod(dest, 0o644)
+        safe_write(dest, source.read_bytes())
         record_loading_name(root, source)
         return dest
-    converters = []
-    if shutil.which("ffmpeg"):
-        converters.append(["ffmpeg", "-y", "-loglevel", "error", "-i", str(source), str(dest)])
-    if shutil.which("magick"):
-        converters.append(["magick", str(source), str(dest)])
-    if shutil.which("convert"):
-        converters.append(["convert", str(source), str(dest)])
-    for command in converters:
-        proc = subprocess.run(command, capture_output=True)
-        if proc.returncode == 0 and dest.is_file() and dest.stat().st_size > 0:
-            os.chmod(dest, 0o644)
-            record_loading_name(root, source)
-            return dest
-        dest.unlink(missing_ok=True)
+    with tempfile.TemporaryDirectory(prefix="wasd-look-") as scratch:
+        out = Path(scratch) / "loading.png"
+        converters = []
+        if shutil.which("ffmpeg"):
+            converters.append(["ffmpeg", "-y", "-loglevel", "error", "-i", str(source), str(out)])
+        if shutil.which("magick"):
+            converters.append(["magick", str(source), str(out)])
+        if shutil.which("convert"):
+            converters.append(["convert", str(source), str(out)])
+        for command in converters:
+            proc = subprocess.run(command, capture_output=True)
+            if proc.returncode == 0 and out.is_file() and not out.is_symlink() and out.stat().st_size > 0:
+                safe_write(dest, out.read_bytes())
+                record_loading_name(root, source)
+                return dest
+            out.unlink(missing_ok=True)
     raise LookError("Could not prepare the loading picture.")
 
 
@@ -624,8 +729,7 @@ def rebuild_initramfs(png):
         proc = subprocess.run(command, capture_output=True, text=True) if off.returncode == 0 else off
     if proc.returncode != 0:
         return "The loading screen waits for the next system update, then a restart."
-    stamp.write_text(digest + "\n", encoding="utf-8")
-    os.chmod(stamp, 0o644)
+    safe_write(stamp, (digest + "\n").encode("utf-8"))
     return ""
 
 
@@ -635,6 +739,7 @@ def apply_look(root, home, user, look, session=False, rebuild=False):
     root = Path(root)
     home = Path(home)
     home.mkdir(parents=True, exist_ok=True)
+    trust_bases(root, home, user)
     apply_files(root, home, user, look)
     if session and _live(root):
         try:
@@ -758,16 +863,16 @@ def current_choices(root, home):
 
 def marker_path(root):
     override = os.environ.get("WASD_LOOK_MARK")
-    if override:
+    if override and "PKEXEC_UID" not in os.environ:
         return Path(override)
     return Path(root) / "etc/wasd/look-set"
 
 
 def write_marker(root):
     path = marker_path(root)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("ok\n", encoding="utf-8")
-    os.chmod(path, 0o644)
+    if path.is_symlink():
+        raise LookError("The desktop was not set.")
+    safe_write(path, b"ok\n")
 
 
 def home_for(root, user, home):
@@ -806,6 +911,32 @@ def main(argv):
             home = Path("/var/empty")
         print(json.dumps(current_choices(Path("/"), home), separators=(",", ":")))
         return 0
+    pkexec_uid = os.environ.get("PKEXEC_UID")
+    if pkexec_uid is not None:
+        # Called through polkit by a desktop user. Only that user's own
+        # first-boot look is applied, from the saved install choices, to
+        # the running system, once.
+        try:
+            record = pwd.getpwuid(int(pkexec_uid))
+        except (KeyError, ValueError):
+            print("The desktop was not set.", file=sys.stderr)
+            return 2
+        if record.pw_uid == 0 or USER_NAME.fullmatch(record.pw_name) is None:
+            print("The desktop was not set.", file=sys.stderr)
+            return 2
+        if args.root != "/" or args.home or (args.user and args.user != record.pw_name):
+            print("The desktop was not set.", file=sys.stderr)
+            return 2
+        if args.choices and os.path.abspath(args.choices) != str(CHOICES_FILE):
+            print("Choose the look again.", file=sys.stderr)
+            return 2
+        if os.path.lexists(marker_path("/")):
+            print("The desktop was already set.", file=sys.stderr)
+            return 1
+        args.choices = str(CHOICES_FILE)
+        args.user = record.pw_name
+        args.home = record.pw_dir
+        args.no_mark = False
     if not args.choices or not args.user:
         print("Choose the look again.", file=sys.stderr)
         return 2
@@ -813,7 +944,12 @@ def main(argv):
         print("This computer was not changed.", file=sys.stderr)
         return 2
     try:
-        data = json.loads(Path(args.choices).read_text(encoding="utf-8"))
+        if pkexec_uid is not None:
+            del _BASES[:]
+            _BASES.append((Path("/etc/wasd"), None, None))
+            data = json.loads(safe_read_text(CHOICES_FILE) or "null")
+        else:
+            data = json.loads(Path(args.choices).read_text(encoding="utf-8"))
         if not isinstance(data, dict):
             raise LookError("Choose the look again.")
         look = look_from(data)
@@ -833,7 +969,11 @@ def main(argv):
         print(message, file=sys.stderr)
         return 1
     if not args.no_mark:
-        write_marker(args.root)
+        try:
+            write_marker(args.root)
+        except LookError as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
     if note:
         print(note, file=sys.stderr)
     return 0
@@ -1182,7 +1322,70 @@ Image=file:///usr/share/wallpapers/Next/contents/images/Sweet.jpg
     checked = subprocess.run([sys.executable, str(helper), "--self-check"])
     if checked.returncode != 0:
         raise SystemExit("the wallpaper tool failed its check")
+    _self_check_links(defaults)
     print("look self-check ok")
+
+
+def _self_check_links(defaults):
+    """A link in the home or the root is refused, and its target is unchanged."""
+    look = look_from(
+        {
+            "loading": "stained-glass.png",
+            "login": "throne.png",
+            "theme": "Sweet KDE",
+            "wallpaper": "camp.png",
+        }
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp) / "root"
+        _sample_root(root, "Sweet", defaults)
+        secret = Path(tmp) / "shadow"
+        secret.write_text("root:hash\n", encoding="utf-8")
+        os.chmod(secret, 0o600)
+        home = root / "home/alex"
+        (home / ".config").mkdir(parents=True)
+        (home / ".config/kscreenlockerrc").symlink_to(secret)
+        try:
+            apply_look(root, home, "alex", look)
+        except LookError:
+            pass
+        else:
+            raise SystemExit("a linked kscreenlockerrc was written")
+        if secret.read_text(encoding="utf-8") != "root:hash\n" or (secret.stat().st_mode & 0o777) != 0o600:
+            raise SystemExit("a link target was changed")
+        outside = Path(tmp) / "outside"
+        outside.mkdir()
+        root2 = Path(tmp) / "root2"
+        _sample_root(root2, "Sweet", defaults)
+        (root2 / "etc").mkdir(exist_ok=True)
+        (root2 / "etc/xdg").symlink_to(outside)
+        try:
+            apply_look(root2, root2 / "home/alex", "alex", look)
+        except LookError:
+            pass
+        else:
+            raise SystemExit("a linked /etc/xdg was written")
+        if any(outside.iterdir()):
+            raise SystemExit("a file was written through a linked folder")
+    saved = os.environ.get("PKEXEC_UID")
+    os.environ["PKEXEC_UID"] = "0"
+    try:
+        if main(["--choices", "/tmp/c.json", "--user", "alex"]) == 0:
+            raise SystemExit("root through pkexec applied a look")
+        os.environ["PKEXEC_UID"] = str(os.getuid() or 65534)
+        for argv in (
+            ["--root", "/tmp", "--choices", str(CHOICES_FILE)],
+            ["--home", "/tmp", "--choices", str(CHOICES_FILE)],
+            ["--choices", "/tmp/c.json"],
+            ["--user", "someone-else", "--choices", str(CHOICES_FILE)],
+        ):
+            if main(argv) == 0:
+                raise SystemExit("pkexec accepted " + " ".join(argv))
+    finally:
+        if saved is None:
+            os.environ.pop("PKEXEC_UID", None)
+        else:
+            os.environ["PKEXEC_UID"] = saved
 
 
 if __name__ == "__main__":

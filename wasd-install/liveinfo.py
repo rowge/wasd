@@ -8,11 +8,14 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, "/usr/libexec")
 
-from disks import live_payload, read_mounted_choices  # noqa: E402
+from disks import is_live, live_payload, read_mounted_choices  # noqa: E402
 
 
 def main():
     if len(sys.argv) == 3 and sys.argv[1] == "--read-mount":
+        # Root mounts a partition here. That is only for the live USB.
+        if not is_live():
+            return 1
         data = read_mounted_choices(sys.argv[2])
         if data:
             print(json.dumps(data))

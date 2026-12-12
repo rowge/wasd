@@ -46,6 +46,9 @@ def candidates(payload):
         if not DEVICE_NAME.fullmatch(disk):
             continue
         model = display_name(dev.get("model"), disk)
+        # A USB stick or other removable disk is never mounted at boot.
+        if str(dev.get("tran") or "").lower() == "usb" or dev.get("rm") in (True, 1, "1"):
+            continue
         for node in dev.get("children") or []:
             part = str(node.get("name") or "")
             fstype = str(node.get("fstype") or "").lower()
@@ -153,7 +156,32 @@ def ensure_source(root):
             continue
         if "blscfg" not in text and "menuentry" not in text:
             continue
-        path.write_text(text.rstrip() + "\n" + SOURCE)
+        replace_text(path, text.rstrip() + "\n" + SOURCE)
+
+
+def replace_text(path, text, mode=None):
+    """Write a temporary file beside path, fsync it, then rename it over."""
+    path = Path(path)
+    if mode is None:
+        try:
+            mode = path.stat().st_mode & 0o777
+        except OSError:
+            mode = 0o644
+    fd, temporary = tempfile.mkstemp(prefix=".wasd-", suffix=".tmp", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w") as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(temporary, mode)
+        os.replace(temporary, path)
+        temporary = None
+    finally:
+        if temporary is not None:
+            try:
+                os.unlink(temporary)
+            except OSError:
+                pass
 
 
 def boot_is_ro():
@@ -177,15 +205,14 @@ def apply(root, payload, skip, probe):
         if custom.exists():
             custom.unlink()
         return []
-    custom.write_text(render(found))
-    custom.chmod(0o644)
+    replace_text(custom, render(found), 0o644)
     ensure_source(root)
     return found
 
 
 def read_lsblk():
     proc = subprocess.run(
-        ["lsblk", "-J", "-b", "-o", "NAME,SIZE,MODEL,TYPE,FSTYPE,LABEL,UUID,PARTTYPE,MOUNTPOINTS"],
+        ["lsblk", "-J", "-b", "-o", "NAME,SIZE,MODEL,TYPE,FSTYPE,LABEL,UUID,PARTTYPE,MOUNTPOINTS,RM,TRAN"],
         capture_output=True,
         text=True,
     )
@@ -220,6 +247,11 @@ def self_check():
             raise
     else:
         raise SystemExit("self-check mounted a disk")
+    usb = {"blockdevices": [{"name": "sdb", "type": "disk", "model": "Stick", "tran": "usb", "rm": True, "children": [
+        {"name": "sdb1", "type": "part", "fstype": "vfat", "size": 100 * 1024 ** 2,
+         "parttype": EFI_PARTTYPE, "uuid": "ABCD-1234", "mountpoints": [None]}]}]}
+    if candidates(usb):
+        raise SystemExit("a USB EFI partition would be mounted at boot")
 
     payload = {
         "blockdevices": [

@@ -1359,6 +1359,47 @@ def _extract_java(archive, dest):
     return binary
 
 
+ADOPTIUM_ASSETS = (
+    "https://api.adoptium.net/v3/assets/latest/{version}/hotspot"
+    "?architecture=x64&image_type=jre&os=linux&vendor=eclipse"
+)
+
+
+def _adoptium_package(version):
+    """The exact JRE archive and its SHA-256 that Adoptium publishes."""
+    proc = subprocess.run(
+        ["curl", "-fsSL", "--connect-timeout", "20", "--max-time", "60", ADOPTIUM_ASSETS.format(version=version)],
+        capture_output=True,
+        text=True,
+    )
+    if proc.returncode != 0:
+        raise LauncherError("Could not open that launcher.")
+    try:
+        package = json.loads(proc.stdout)[0]["binary"]["package"]
+        link = package["link"]
+        checksum = package["checksum"].lower()
+    except (ValueError, LookupError, TypeError, AttributeError) as exc:
+        raise LauncherError("Could not open that launcher.") from exc
+    if not link.startswith("https://") or re.fullmatch(r"[0-9a-f]{64}", checksum) is None:
+        raise LauncherError("Could not open that launcher.")
+    return link, checksum
+
+
+def _fetch_java(version, url, archive, fetch):
+    """Download one JRE. The real downloader checks Adoptium's SHA-256."""
+    if fetch is not real_fetch:
+        fetch(url, archive)
+        return
+    link, checksum = _adoptium_package(version)
+    fetch(link, archive)
+    digest = hashlib.sha256()
+    with open(archive, "rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(block)
+    if digest.hexdigest() != checksum:
+        raise LauncherError("Could not open that launcher.")
+
+
 def _ensure_java(games, fetch):
     """Download Java 21, 17, and 8 onto the games drive. Java 21 is the default."""
     games = Path(games)
@@ -1373,7 +1414,7 @@ def _ensure_java(games, fetch):
             raise LauncherError("Could not open that launcher.")
         archive.parent.mkdir(parents=True, exist_ok=True)
         try:
-            fetch(url, archive)
+            _fetch_java(version, url, archive, fetch)
             _extract_java(archive, games / "java" / version)
         except LauncherError:
             raise
@@ -1687,7 +1728,7 @@ def _shaders_row(row):
     return folder, name, size, digest, url
 
 
-def _shaders_download(fetch, url, dest):
+def _shaders_download(fetch, url, dest, deadline=None):
     """Download one pinned file. A hung Modrinth transfer gives up.
 
     Launcher downloads keep their own fetch. Only these files get a limit,
@@ -1702,6 +1743,11 @@ def _shaders_download(fetch, url, dest):
     if os.environ.get("WASD_SELF_CHECK") == "1":
         raise LauncherError("A shaders file did not match.")
     dest.parent.mkdir(parents=True, exist_ok=True)
+    # All six files share one time budget, so a slow link cannot hold
+    # PolyMC for long.
+    remaining = 180 if deadline is None else int(deadline - time.monotonic())
+    if remaining < 5:
+        raise LauncherError("A shaders file did not match.")
     code = _stream(
         [
             "curl",
@@ -1709,7 +1755,7 @@ def _shaders_download(fetch, url, dest):
             "--connect-timeout",
             "20",
             "--max-time",
-            "180",
+            str(min(180, remaining)),
             "--output",
             str(dest),
             url,
@@ -1721,7 +1767,12 @@ def _shaders_download(fetch, url, dest):
         raise LauncherError("A shaders file did not match.")
 
 
-def _seed_shaders(games, fetch, files=None):
+SHADERS_FAILED = ".wasd-shaders-seed-failed"
+SHADERS_BACKOFF = 24 * 60 * 60
+SHADERS_BUDGET = 120
+
+
+def _seed_shaders(games, fetch, files=None, backoff=False):
     """Add Minecraft (Shaders) on the hardcore image. It never replaces one.
 
     The normal image returns without creating anything. The instance is built
@@ -1748,12 +1799,21 @@ def _seed_shaders(games, fetch, files=None):
         except OSError as exc:
             feed_log(f"{SHADERS_INSTANCE} was not added: {type(exc).__name__}\n")
 
+    failed = games / SHADERS_FAILED
     if instances.is_symlink():
         drop_staging()
         return False
     if any(path.exists() or path.is_symlink() for path in (mark, target)):
         drop_staging()
         return False
+    if backoff:
+        # After a failed try, PolyMC opens without waiting for a day.
+        try:
+            if time.time() - failed.lstat().st_mtime < SHADERS_BACKOFF:
+                return False
+        except OSError:
+            pass
+    deadline = time.monotonic() + SHADERS_BUDGET
     try:
         chosen = tuple(SHADERS_FILES if files is None else files)
         if not chosen:
@@ -1767,7 +1827,7 @@ def _seed_shaders(games, fetch, files=None):
             (minecraft / folder).mkdir(parents=True)
         for folder, name, size, digest, url in rows:
             dest = minecraft / folder / name
-            _shaders_download(fetch, url, dest)
+            _shaders_download(fetch, url, dest, deadline)
             if not _shaders_checked(dest, size, digest):
                 raise LauncherError("A shaders file did not match.")
         (staging / "mmc-pack.json").write_text(_shaders_pack_json(), encoding="utf-8")
@@ -1780,10 +1840,17 @@ def _seed_shaders(games, fetch, files=None):
             return False
         staging.rename(target)
         mark.write_text(SHADERS_INSTANCE + "\n", encoding="utf-8")
+        if failed.is_file() and not failed.is_symlink():
+            failed.unlink()
     except Exception as exc:
         # Offline or a bad download must not stop PolyMC from opening.
         detail = str(exc) if isinstance(exc, LauncherError) else type(exc).__name__
         feed_log(f"{SHADERS_INSTANCE} was not added: {detail}\n")
+        if backoff and not failed.is_symlink():
+            try:
+                failed.write_text(f"{int(time.time())}\n", encoding="utf-8")
+            except OSError:
+                pass
         return False
     finally:
         drop_staging()
@@ -2010,6 +2077,17 @@ def _self_check_shaders():
                 raise SystemExit("an offline shader seed was kept")
             assert_clean(offline, "an offline shader seed")
 
+            backed = fresh("backoff")
+            if _seed_shaders(backed, explode, tiny, backoff=True):
+                raise SystemExit("an offline shader seed with backoff was kept")
+            if not (backed / SHADERS_FAILED).is_file():
+                raise SystemExit("a failed shader seed did not back off")
+            calls = []
+            if _seed_shaders(backed, fetcher(calls), tiny, backoff=True) or calls:
+                raise SystemExit("a shader seed retried inside its backoff")
+            if not _seed_shaders(backed, fetcher(calls), tiny) or (backed / SHADERS_FAILED).exists():
+                raise SystemExit("a shader seed did not recover after its backoff")
+
             refused = fresh("refused")
             calls = []
             escaped = (("mods", "../escape.jar", 1, digest, tiny[0][4]),)
@@ -2133,10 +2211,18 @@ def _prepare_native(env, home, launcher, games, fetch, program=None):
         # Before the preview starts, so a game does not download its Proton.
         _epic_sync_proton(home, env, program)
     if launcher.launcher_id in JAVA_CONFIG:
-        _ensure_java(games, fetch)
+        try:
+            _ensure_java(games, fetch)
+        except LauncherError:
+            # Offline: the launcher still opens. Java is fetched next time,
+            # and an instance that needs it says so inside the launcher.
+            if not _usable_java(_java_binary(games, "21")):
+                feed_log("Java was not downloaded. The launcher opens without it.\n")
+                _java_env(env, launcher, games)
+                return
         _write_java_path(games, launcher)
         if launcher.launcher_id == "minecraft-modded":
-            _seed_shaders(games, fetch)
+            _seed_shaders(games, fetch, backoff=True)
         _assign_instance_java(games)
         _raise_memory(games, launcher)
         _java_env(env, launcher, games)
@@ -2444,8 +2530,9 @@ def launch_env(prefix, launcher, slot="", games=""):
         "WINEDLLOVERRIDES",
     ):
         env.pop(key, None)
-    # The game power helper watches this on the running program to keep the screen on.
-    env["WASD_GAME"] = "1"
+    # WASD_GAME (the game power helper's mark) is set only for a game launch;
+    # see launch_installed. A launcher window left open is not a game.
+    env.pop("WASD_GAME", None)
     # ostree has no FUSE for an AppImage to mount itself.
     env["APPIMAGE_EXTRACT_AND_RUN"] = "1"
     for key, value in launcher.native_env:
@@ -2990,7 +3077,7 @@ def umu_env(prefix, launcher):
     env = os.environ.copy()
     env["WINEPREFIX"] = str(prefix)
     env["GAMEID"] = "umu-default"
-    env["WASD_GAME"] = "1"
+    env.pop("WASD_GAME", None)
     # A native launcher is shown this account's id. Wine has to keep the
     # namespace id, because that id owns the prefix.
     env.pop("WASD_SPOOF_UID", None)
@@ -3824,7 +3911,25 @@ def real_fetch(url, dest):
     if dest.is_symlink():
         raise LauncherError("Could not open that launcher.")
     dest.parent.mkdir(parents=True, exist_ok=True)
-    code = _stream(["curl", "-fL", "--output", str(dest), url], os.environ.copy())
+    # A dead or stalled link gives up instead of hanging the launcher.
+    code = _stream(
+        [
+            "curl",
+            "-fL",
+            "--connect-timeout",
+            "20",
+            "--speed-limit",
+            "10240",
+            "--speed-time",
+            "60",
+            "--retry",
+            "2",
+            "--output",
+            str(dest),
+            url,
+        ],
+        os.environ.copy(),
+    )
     if code != 0 or not dest.is_file() or dest.stat().st_size == 0:
         dest.unlink(missing_ok=True)
         raise LauncherError("Could not open that launcher.")
@@ -3976,6 +4081,10 @@ def launch_installed(home, name, runner, root=None, fetch=None, extra=(), progra
     if fetch is None:
         fetch = FETCH
     env = launch_env(prefix, launcher, _mount_slot(launcher, prefix, home), games)
+    if extra or program_parts:
+        # A game shortcut: its launch link or its own program. The game
+        # power helper keeps the screen on while this runs.
+        env["WASD_GAME"] = "1"
     program = _curseforge_program(env, launcher, program)
     if launcher.bundle_libs:
         _bundle_env(env, _archive_root(home, launcher))
@@ -4474,8 +4583,8 @@ def self_check():
             raise SystemExit(f"the prefix was not prepared with umu: {calls}")
         if calls[0][1].get("GAMEID") != "umu-default" or calls[0][1].get("WINEPREFIX") != str(prefix):
             raise SystemExit("the prefix environment was wrong")
-        if calls[0][1].get("WASD_GAME") != "1":
-            raise SystemExit("a launcher was not marked as a game")
+        if calls[0][1].get("WASD_GAME") == "1":
+            raise SystemExit("a launcher setup was marked as a game")
         if calls[0][1].get("STORE") != "battlenet" or calls[0][1].get("WINE_SIMULATE_WRITECOPY") != "1":
             raise SystemExit("Battle.net did not turn on write-copy")
         if calls[0][1].get("WASD_SPOOF_UID") or calls[0][1].get("WASD_OPEN_SOCKET"):
@@ -4700,7 +4809,7 @@ def self_check():
                 pass
             else:
                 raise SystemExit(f"{name} was launched from its games folder")
-            if env.get("APPIMAGE_EXTRACT_AND_RUN") != "1" or env.get("WASD_GAME") != "1":
+            if env.get("APPIMAGE_EXTRACT_AND_RUN") != "1" or env.get("WASD_GAME") == "1":
                 raise SystemExit(f"{name} would not run its own program")
             if any(key in env for key in ("GAMEID", "WINEPREFIX", "PROTONPATH")):
                 raise SystemExit(f"{name} was given a Wine prefix")
