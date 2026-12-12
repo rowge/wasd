@@ -792,6 +792,43 @@ def find_saved_choices(payload, reader=None):
     return found[0][2]
 
 
+MOK_KEY = Path("/usr/share/ublue-os/etc/pki/akmods/certs/akmods-ublue.der")
+MOK_WARNING = (
+    "Secure Boot is on. On the first restart after install, a blue screen asks you "
+    "to enroll the graphics driver key. Choose Enroll MOK and enter the password "
+    "universalblue. Without it, NVIDIA, controller, and camera drivers stay off. "
+    "The steps are at wasd.run/mok."
+)
+
+
+def mok_text_enrolled(text):
+    """True when mokutil output says the Universal Blue driver key is enrolled."""
+    lowered = str(text or "").lower()
+    if "is already enrolled" in lowered:
+        return True
+    return "cn=ublue kernel" in lowered
+
+
+def mok_key_enrolled():
+    """Ask mokutil the same way wasd-mok-warn does. Unknown counts as not enrolled."""
+    if MOK_KEY.is_file():
+        command = ["mokutil", "--test-key", str(MOK_KEY)]
+    else:
+        command = ["mokutil", "--list-enrolled"]
+    try:
+        proc = subprocess.run(command, capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return mok_text_enrolled((proc.stdout or "") + (proc.stderr or ""))
+
+
+def mok_warning(secure_boot, enrolled):
+    """The pre-install warning, or "" when Secure Boot is off or the key is enrolled."""
+    if secure_boot and not enrolled:
+        return MOK_WARNING
+    return ""
+
+
 def live_payload():
     payload = read_block_devices()
     disks = shown_disks(payload, live_usb_from_os())
@@ -801,11 +838,9 @@ def live_payload():
     legacy = not Path("/sys/firmware/efi").is_dir()
     if legacy:
         warnings.append("Set the firmware to UEFI in the BIOS. The motherboard manual explains how.")
-    if secure_boot_on():
-        warnings.append(
-            "Secure Boot is on. The next boot is a blue screen. "
-            "The steps are at wasd.run/mok. The password is universalblue."
-        )
+    note = mok_warning(not legacy and secure_boot_on(), mok_key_enrolled())
+    if note:
+        warnings.append(note)
     if 0 < memory_kb() < 5_000_000:
         warnings.append("This computer has very little memory. The install may fail.")
     if not disks:
@@ -821,6 +856,22 @@ def live_payload():
 
 
 def self_check():
+    if mok_warning(True, False) != MOK_WARNING or "wasd.run/mok" not in MOK_WARNING or "universalblue" not in MOK_WARNING:
+        raise SystemExit("Secure Boot on with no key was not warned")
+    if mok_warning(True, True):
+        raise SystemExit("an enrolled key was warned")
+    if mok_warning(False, False) or mok_warning(False, True):
+        raise SystemExit("Secure Boot off or BIOS was warned")
+    if mok_text_enrolled("The key is not enrolled") or mok_text_enrolled(""):
+        raise SystemExit("a missing key looked enrolled")
+    if mok_text_enrolled("is already in the enrollment request"):
+        raise SystemExit("a pending request looked enrolled")
+    if not mok_text_enrolled("akmods-ublue.der is already enrolled"):
+        raise SystemExit("an enrolled key was missed")
+    if not mok_text_enrolled("Subject: O=Universal Blue, OU=kernel signing, CN=ublue kernel"):
+        raise SystemExit("the ublue kernel key was missed")
+    if mok_text_enrolled("Subject: CN=fedoraca"):
+        raise SystemExit("the Fedora key looked like the driver key")
     payload = {
         "blockdevices": [
             {
