@@ -1,4 +1,7 @@
-# KDE Store content id and md5 of the file the image build downloads.
+# KDE Store content id and checksum of the file the image build downloads.
+# The checksum is a SHA-256 (64 hex, or sha256:<hex>). Older rows still carry
+# a 32-hex MD5, and either form is accepted. New and updated rows use SHA-256.
+# Add new rows at the top of the list (newest first).
 # When an item publishes more than one file, the checksum selects which one.
 # A changed file on the store fails the build until this pin is updated.
 # Global themes, plus the colors, window borders, Kvantum themes, Plasma
