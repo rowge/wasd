@@ -147,8 +147,8 @@ Window {
     readonly property var offeredAppNames: appNames.concat(hardcoreAppNames)
     readonly property var offeredAppIds: appIds.concat(hardcoreAppIds)
     readonly property var gameNames: [
-        "itch.io", "0 A.D.", "OpenTTD", "SuperTuxKart", "Luanti",
-        "Battle for Wesnoth", "Freeciv"
+        "itch.io (DRM-free indie games)", "0 A.D. (RTS)", "OpenTTD (transport sim)", "SuperTuxKart (kart racing)", "Luanti (voxel sandbox)",
+        "Battle for Wesnoth (strategy)", "Freeciv (4X strategy)"
     ]
     readonly property var gameIds: [
         "io.itch.itch", "com.play0ad.zeroad", "org.openttd.OpenTTD",
@@ -156,7 +156,7 @@ Window {
         "org.wesnoth.Wesnoth", "org.freeciv.sdl2"
     ]
     readonly property var emulatorNames: [
-        "RetroArch", "Dolphin", "PCSX2", "RPCS3"
+        "RetroArch (multi-console)", "Dolphin (GameCube / Wii)", "PCSX2 (PS2)", "RPCS3 (PS3)"
     ]
     readonly property var emulatorIds: [
         "org.libretro.RetroArch", "org.DolphinEmu.dolphin-emu",
@@ -174,7 +174,7 @@ Window {
         "Star Citizen", "Minecraft Java", "Minecraft Bedrock",
         "FTB (modded Minecraft)", "PolyMC (modded Minecraft)",
         "MultiMC (modded Minecraft)", "CurseForge (modded Minecraft)",
-        "Spawn", "Game Jolt"
+        "Spawn (AI-generated games)", "Game Jolt (indie games)"
     ]
 
     readonly property var iconFiles: files.icons || []
@@ -298,7 +298,7 @@ Window {
         const launchers = {}
         for (let k = 0; k < launcherNames.length; k++) {
             const name = launcherNames[k]
-            launchers[name] = name === "Game Jolt" || name === "Spawn"
+            launchers[name] = name === "Game Jolt (indie games)" || name === "Spawn (AI-generated games)"
         }
         launcherOn = launchers
         refreshShown()

@@ -58,8 +58,8 @@ Window {
             ["PolyMC (modded Minecraft)", "minecraft-modded"],
             ["MultiMC (modded Minecraft)", "multimc"],
             ["CurseForge (modded Minecraft)", "curseforge"],
-            ["Spawn", "spawn"],
-            ["Game Jolt", "gamejolt"]
+            ["Spawn (AI-generated games)", "spawn"],
+            ["Game Jolt (indie games)", "gamejolt"]
         ]
         for (let i = 0; i < rows.length; i++) {
             launcherModel.append({

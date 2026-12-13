@@ -324,7 +324,7 @@ CATALOG = {
         native=True,
         native_args=("--no-sandbox",),
     ),
-    "Spawn": Launcher(
+    "Spawn (AI-generated games)": Launcher(
         "spawn",
         "https://spawnfile.io/desktop/releases/Spawn-latest.AppImage",
         "Spawn-latest.AppImage",
@@ -336,7 +336,7 @@ CATALOG = {
         native=True,
         native_args=("--no-sandbox",),
     ),
-    "Game Jolt": Launcher(
+    "Game Jolt (indie games)": Launcher(
         "gamejolt",
         "https://gamejolt.com/site-api/web/landing/app",
         "gamejoltclient.tar.gz",
@@ -366,6 +366,8 @@ ALIASES = {
     "FTB App (modded Minecraft)": "FTB (modded Minecraft)",
     "MultiMC": "MultiMC (modded Minecraft)",
     "CurseForge": "CurseForge (modded Minecraft)",
+    "Spawn": "Spawn (AI-generated games)",
+    "Game Jolt": "Game Jolt (indie games)",
 }
 # Current Minecraft uses 21. Packs from 1.17 and 1.16 still need 17 and 8.
 # Adoptium publishes one archive for each. The games drive holds them.
@@ -5006,8 +5008,8 @@ def self_check():
         check_native("MultiMC (modded Minecraft)", "multimc", "--dir")
         check_native("CurseForge (modded Minecraft)", "curseforge", "--no-sandbox")
         check_native("FTB (modded Minecraft)", "ftb", "--no-sandbox")
-        check_native("Spawn", "spawn", "appimage")
-        check_native("Game Jolt", "gamejolt", "folder")
+        check_native("Spawn (AI-generated games)", "spawn", "appimage")
+        check_native("Game Jolt (indie games)", "gamejolt", "folder")
         check_native("Epic Games", "epic-linux", "plain")
         epic_root = home / ".local/share/com.epicgames.eglv2/compat/runtime" / _EPIC_PROTON_FALLBACK
         shim = epic_root / "proton"
@@ -5697,10 +5699,10 @@ def self_check():
     if "Installing the launchers." not in window or 'status === "Installing what you checked."' not in window:
         raise SystemExit("first boot lost the launcher line or the app output")
     launch_block = main[main.index("const launchers = {}"):main.index("launcherOn = launchers")]
-    if 'name === "Game Jolt" || name === "Spawn"' not in launch_block:
+    if 'name === "Game Jolt (indie games)" || name === "Spawn (AI-generated games)"' not in launch_block:
         raise SystemExit("the indie launchers do not start checked")
     for kept_off in CATALOG:
-        if kept_off in ("Game Jolt", "Spawn"):
+        if kept_off in ("Game Jolt (indie games)", "Spawn (AI-generated games)"):
             continue
         if f'name === "{kept_off}"' in launch_block:
             raise SystemExit(f"{kept_off} starts checked")
@@ -5822,7 +5824,7 @@ def self_check():
         or "ftb-app-linux-1.30.1-x86_64.AppImage" not in ftb.setup_url
     ):
         raise SystemExit("the FTB App would enter a user namespace")
-    spawn = CATALOG["Spawn"]
+    spawn = CATALOG["Spawn (AI-generated games)"]
     if (
         not spawn.native
         or spawn.native_args != ("--no-sandbox",)
@@ -5835,7 +5837,7 @@ def self_check():
         or spawn.setup_name != "Spawn-latest.AppImage"
     ):
         raise SystemExit("Spawn would enter a user namespace")
-    gamejolt = CATALOG["Game Jolt"]
+    gamejolt = CATALOG["Game Jolt (indie games)"]
     if (
         not gamejolt.native
         or gamejolt.native_args

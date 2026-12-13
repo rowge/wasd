@@ -760,19 +760,19 @@ def listed(name):
     return re.findall(r'"([^"]+)"', match.group(1))
 
 games = [
-    ("itch.io", "io.itch.itch"),
-    ("0 A.D.", "com.play0ad.zeroad"),
-    ("OpenTTD", "org.openttd.OpenTTD"),
-    ("SuperTuxKart", "net.supertuxkart.SuperTuxKart"),
-    ("Luanti", "org.luanti.luanti"),
-    ("Battle for Wesnoth", "org.wesnoth.Wesnoth"),
-    ("Freeciv", "org.freeciv.sdl2"),
+    ("itch.io (DRM-free indie games)", "io.itch.itch"),
+    ("0 A.D. (RTS)", "com.play0ad.zeroad"),
+    ("OpenTTD (transport sim)", "org.openttd.OpenTTD"),
+    ("SuperTuxKart (kart racing)", "net.supertuxkart.SuperTuxKart"),
+    ("Luanti (voxel sandbox)", "org.luanti.luanti"),
+    ("Battle for Wesnoth (strategy)", "org.wesnoth.Wesnoth"),
+    ("Freeciv (4X strategy)", "org.freeciv.sdl2"),
 ]
 emulators = [
-    ("RetroArch", "org.libretro.RetroArch"),
-    ("Dolphin", "org.DolphinEmu.dolphin-emu"),
-    ("PCSX2", "net.pcsx2.PCSX2"),
-    ("RPCS3", "net.rpcs3.RPCS3"),
+    ("RetroArch (multi-console)", "org.libretro.RetroArch"),
+    ("Dolphin (GameCube / Wii)", "org.DolphinEmu.dolphin-emu"),
+    ("PCSX2 (PS2)", "net.pcsx2.PCSX2"),
+    ("RPCS3 (PS3)", "net.rpcs3.RPCS3"),
 ]
 if list(zip(listed("gameNames"), listed("gameIds"))) != games:
     raise SystemExit("Games is not the game list")

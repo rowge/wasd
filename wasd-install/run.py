@@ -757,7 +757,7 @@ def qml_app(save_path, shot_dir, live):
         pump(50)
         if window.property("appSummary") != "0 selected":
             raise SystemExit(f"apps were not cleared: {window.property('appSummary')}")
-        if window.property("gameSummary") != "itch.io, 0 A.D., OpenTTD, SuperTuxKart, Luanti, Battle for Wesnoth, Freeciv":
+        if window.property("gameSummary") != "itch.io (DRM-free indie games), 0 A.D. (RTS), OpenTTD (transport sim), SuperTuxKart (kart racing), Luanti (voxel sandbox), Battle for Wesnoth (strategy), Freeciv (4X strategy)":
             raise SystemExit(f"clearing general cleared the games: {window.property('gameSummary')}")
         if window.property("emulatorSummary") != "None selected":
             raise SystemExit(f"emulators started checked: {window.property('emulatorSummary')}")
@@ -767,10 +767,10 @@ def qml_app(save_path, shot_dir, live):
         pump(50)
         if window.property("appSummary") != apps_selected:
             raise SystemExit(f"apps were not all selected: {window.property('appSummary')}")
-        if window.property("launcherSummary") != "Spawn, Game Jolt":
+        if window.property("launcherSummary") != "Spawn (AI-generated games), Game Jolt (indie games)":
             raise SystemExit(f"apps changed the launchers: {window.property('launcherSummary')}")
         grab(shot / "apps-all.png")
-        if window.property("gameSummary") != "itch.io, 0 A.D., OpenTTD, SuperTuxKart, Luanti, Battle for Wesnoth, Freeciv":
+        if window.property("gameSummary") != "itch.io (DRM-free indie games), 0 A.D. (RTS), OpenTTD (transport sim), SuperTuxKart (kart racing), Luanti (voxel sandbox), Battle for Wesnoth (strategy), Freeciv (4X strategy)":
             raise SystemExit(f"games were not all selected: {window.property('gameSummary')}")
         if window.property("emulatorSummary") != "None selected":
             raise SystemExit(f"selecting apps selected the emulators: {window.property('emulatorSummary')}")
@@ -793,7 +793,7 @@ def qml_app(save_path, shot_dir, live):
         if not QMetaObject.invokeMethod(window, "selectAllGames"):
             raise SystemExit("selectAllGames did not run")
         pump(50)
-        if window.property("gameSummary") != "itch.io, 0 A.D., OpenTTD, SuperTuxKart, Luanti, Battle for Wesnoth, Freeciv":
+        if window.property("gameSummary") != "itch.io (DRM-free indie games), 0 A.D. (RTS), OpenTTD (transport sim), SuperTuxKart (kart racing), Luanti (voxel sandbox), Battle for Wesnoth (strategy), Freeciv (4X strategy)":
             raise SystemExit(f"games were not all selected again: {window.property('gameSummary')}")
         grab(shot / "games-all.png")
         window.setProperty("appsOpen", "emulators")
@@ -809,13 +809,13 @@ def qml_app(save_path, shot_dir, live):
             raise SystemExit(f"emulators were not cleared: {window.property('emulatorSummary')}")
         if window.property("appSummary") != apps_selected:
             raise SystemExit("clearing emulators changed the apps")
-        if window.property("gameSummary") != "itch.io, 0 A.D., OpenTTD, SuperTuxKart, Luanti, Battle for Wesnoth, Freeciv":
+        if window.property("gameSummary") != "itch.io (DRM-free indie games), 0 A.D. (RTS), OpenTTD (transport sim), SuperTuxKart (kart racing), Luanti (voxel sandbox), Battle for Wesnoth (strategy), Freeciv (4X strategy)":
             raise SystemExit("clearing emulators changed the games")
         grab(shot / "emulators-none.png")
         if not QMetaObject.invokeMethod(window, "selectAllEmulators"):
             raise SystemExit("selectAllEmulators did not run")
         pump(50)
-        if window.property("emulatorSummary") != "RetroArch, Dolphin, PCSX2, RPCS3":
+        if window.property("emulatorSummary") != "RetroArch (multi-console), Dolphin (GameCube / Wii), PCSX2 (PS2), RPCS3 (PS3)":
             raise SystemExit(f"emulators were not all selected again: {window.property('emulatorSummary')}")
         grab(shot / "emulators-all.png")
         window.setProperty("appsOpen", "launchers")
@@ -930,7 +930,7 @@ def qml_app(save_path, shot_dir, live):
             raise SystemExit(f"launchers were not all selected: {launcher_summary}")
         if window.property("appSummary") != apps_selected:
             raise SystemExit("selecting launchers changed the apps")
-        if window.property("gameSummary") != "itch.io, 0 A.D., OpenTTD, SuperTuxKart, Luanti, Battle for Wesnoth, Freeciv":
+        if window.property("gameSummary") != "itch.io (DRM-free indie games), 0 A.D. (RTS), OpenTTD (transport sim), SuperTuxKart (kart racing), Luanti (voxel sandbox), Battle for Wesnoth (strategy), Freeciv (4X strategy)":
             raise SystemExit("selecting launchers changed the games")
         if window.property("emulatorSummary") != "None selected":
             raise SystemExit("selecting launchers changed the emulators")
