@@ -5894,6 +5894,19 @@ def self_check():
         raise SystemExit("WASD Launchers has no name box")
     if "launcherScroll" not in launch:
         raise SystemExit("WASD Launchers has no scrollbar")
+    flick_start = launch.index("                Flickable {\n                    id: listFlick\n")
+    flick_block = launch[flick_start:launch.index('objectName: "launcherScroll"', flick_start)]
+    wheel_start = flick_block.find("WheelHandler {")
+    if wheel_start < 0:
+        raise SystemExit("WASD Launchers scrolls at Qt's default wheel speed")
+    wheel_block = flick_block[wheel_start:]
+    if "event.pixelDelta.y * 1.5" not in wheel_block or "event.angleDelta.y / 120 * 72 * 1.5" not in wheel_block:
+        raise SystemExit("WASD Launchers wheel scrolling is not 1.5 times Qt's default step")
+    if "Math.max(0, Math.min(maxY, listFlick.contentY - pixels))" not in wheel_block or \
+            "Math.max(0, listFlick.contentHeight - listFlick.height)" not in wheel_block:
+        raise SystemExit("WASD Launchers wheel scrolling is not kept inside the list")
+    if "event.accepted = true" not in wheel_block:
+        raise SystemExit("WASD Launchers would scroll twice for one wheel turn")
     if CATALOG["Minecraft Java"].setup_url != "https://launcher.mojang.com/download/Minecraft.exe":
         raise SystemExit("Minecraft is not the official launcher")
     if CATALOG["Minecraft Java"].user_link != ("AppData", "Roaming", ".minecraft"):
