@@ -20,6 +20,10 @@ if [[ -r /proc/cmdline ]] && grep -qw rd.live.image /proc/cmdline; then
 elif [[ -d /run/initramfs/live ]] && [[ -n $(ls -A /run/initramfs/live 2>/dev/null || true) ]]; then
     live=1
 fi
+# The window and the network helper share one random token. It travels in
+# the environment, never on a command line. wasd-qml reads it and clears it.
+WASD_HELPER_TOKEN=$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
+export WASD_HELPER_TOKEN
 if [[ $live -eq 1 && -x /usr/libexec/wasd-network ]]; then
     /usr/libexec/wasd-network --serve &
     net_pid=$!

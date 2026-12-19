@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""While a game is open, keep the screen and sleep off.
+"""While a game is open, keep the screen from going idle.
 
 The hold ends when the game does.
-Steam marks its games. WASD launchers mark theirs. Nothing else counts.
+Steam marks its games. WASD marks a game started from its library, not a
+launcher window. Only idle is held: the system can still sleep, and the
+lock key still locks.
 """
 
 import fcntl
@@ -57,7 +59,7 @@ def game_running():
 def inhibit_argv():
     return [
         "systemd-inhibit",
-        "--what=idle:sleep",
+        "--what=idle",
         "--who=WASD",
         "--why=A game is running",
         "--mode=block",
@@ -99,7 +101,7 @@ def self_check():
     if game_marked(b""):
         raise SystemExit("an empty process counted as a game")
     inhibit = inhibit_argv()
-    if inhibit[:4] != ["systemd-inhibit", "--what=idle:sleep", "--who=WASD", "--why=A game is running"]:
+    if inhibit[:4] != ["systemd-inhibit", "--what=idle", "--who=WASD", "--why=A game is running"]:
         raise SystemExit("the screen hold is not limited to the game")
     if inhibit[-2:] != ["sleep", "infinity"]:
         raise SystemExit("the holds do not end with the game")
@@ -111,10 +113,16 @@ def self_check():
 
 
 def lock_session():
-    runtime = os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/wasd-game-power-{os.getuid()}"
+    runtime = os.environ.get("XDG_RUNTIME_DIR") or ""
     path = Path(runtime)
-    path.mkdir(parents=True, exist_ok=True)
-    handle = (path / "wasd-game-power.lock").open("w")
+    # No shared /tmp fallback: another user could plant that name.
+    if not runtime or not path.is_absolute() or path.is_symlink() or not path.is_dir() or path.stat().st_uid != os.getuid():
+        return None
+    try:
+        fd = os.open(path / "wasd-game-power.lock", os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    except OSError:
+        return None
+    handle = os.fdopen(fd, "w")
     try:
         fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:

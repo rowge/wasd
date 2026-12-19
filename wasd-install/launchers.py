@@ -7,6 +7,7 @@ runner and the download. It does not call Lutris, Wine, umu, or the network.
 """
 
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -323,7 +324,7 @@ CATALOG = {
         native=True,
         native_args=("--no-sandbox",),
     ),
-    "Spawn": Launcher(
+    "Spawn (AI-generated games)": Launcher(
         "spawn",
         "https://spawnfile.io/desktop/releases/Spawn-latest.AppImage",
         "Spawn-latest.AppImage",
@@ -335,7 +336,7 @@ CATALOG = {
         native=True,
         native_args=("--no-sandbox",),
     ),
-    "Game Jolt": Launcher(
+    "Game Jolt (indie games)": Launcher(
         "gamejolt",
         "https://gamejolt.com/site-api/web/landing/app",
         "gamejoltclient.tar.gz",
@@ -365,6 +366,8 @@ ALIASES = {
     "FTB App (modded Minecraft)": "FTB (modded Minecraft)",
     "MultiMC": "MultiMC (modded Minecraft)",
     "CurseForge": "CurseForge (modded Minecraft)",
+    "Spawn": "Spawn (AI-generated games)",
+    "Game Jolt": "Game Jolt (indie games)",
 }
 # Current Minecraft uses 21. Packs from 1.17 and 1.16 still need 17 and 8.
 # Adoptium publishes one archive for each. The games drive holds them.
@@ -1358,6 +1361,47 @@ def _extract_java(archive, dest):
     return binary
 
 
+ADOPTIUM_ASSETS = (
+    "https://api.adoptium.net/v3/assets/latest/{version}/hotspot"
+    "?architecture=x64&image_type=jre&os=linux&vendor=eclipse"
+)
+
+
+def _adoptium_package(version):
+    """The exact JRE archive and its SHA-256 that Adoptium publishes."""
+    proc = subprocess.run(
+        ["curl", "-fsSL", "--connect-timeout", "20", "--max-time", "60", ADOPTIUM_ASSETS.format(version=version)],
+        capture_output=True,
+        text=True,
+    )
+    if proc.returncode != 0:
+        raise LauncherError("Could not open that launcher.")
+    try:
+        package = json.loads(proc.stdout)[0]["binary"]["package"]
+        link = package["link"]
+        checksum = package["checksum"].lower()
+    except (ValueError, LookupError, TypeError, AttributeError) as exc:
+        raise LauncherError("Could not open that launcher.") from exc
+    if not link.startswith("https://") or re.fullmatch(r"[0-9a-f]{64}", checksum) is None:
+        raise LauncherError("Could not open that launcher.")
+    return link, checksum
+
+
+def _fetch_java(version, url, archive, fetch):
+    """Download one JRE. The real downloader checks Adoptium's SHA-256."""
+    if fetch is not real_fetch:
+        fetch(url, archive)
+        return
+    link, checksum = _adoptium_package(version)
+    fetch(link, archive)
+    digest = hashlib.sha256()
+    with open(archive, "rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(block)
+    if digest.hexdigest() != checksum:
+        raise LauncherError("Could not open that launcher.")
+
+
 def _ensure_java(games, fetch):
     """Download Java 21, 17, and 8 onto the games drive. Java 21 is the default."""
     games = Path(games)
@@ -1372,7 +1416,7 @@ def _ensure_java(games, fetch):
             raise LauncherError("Could not open that launcher.")
         archive.parent.mkdir(parents=True, exist_ok=True)
         try:
-            fetch(url, archive)
+            _fetch_java(version, url, archive, fetch)
             _extract_java(archive, games / "java" / version)
         except LauncherError:
             raise
@@ -1504,6 +1548,795 @@ def _raise_memory(games, launcher):
     _set_cfg_key(path, "MaxMemAlloc", "8192")
 
 
+# WASD starts PolyMC with two shaders instances: Shaders (Classic), which
+# uses Complementary Reimagined, and Shaders (Realistic), which uses
+# Complementary Unbound. Both images get them. The version below is the
+# newest Minecraft release that runs on the Java 21 WASD already installs.
+# 26.x needs Java 25. Every file is pinned to the exact build Modrinth
+# publishes and is checked against its sha512 before it is used. Iris 1.10.8
+# was published against Sodium 0.8.14. Sodium 0.8.15 is the later patch on
+# that line, and its notes fix Iris.
+SHADERS_CLASSIC = "Shaders (Classic)"
+SHADERS_REALISTIC = "Shaders (Realistic)"
+# The hardcore image first seeded one instance under this name. It is
+# renamed to Shaders (Classic) and keeps its worlds and settings.
+SHADERS_OLD_INSTANCE = "Minecraft (Shaders)"
+SHADERS_INSTANCES = (
+    (SHADERS_CLASSIC, "ComplementaryReimagined_r5.10.1.zip"),
+    (SHADERS_REALISTIC, "ComplementaryUnbound_r5.10.1.zip"),
+)
+# Written by the first hardcore seed. It still counts for Shaders (Classic),
+# so a person who deleted Minecraft (Shaders) does not get it back.
+SHADERS_OLD_MARK = ".wasd-shaders-seeded"
+# Written after both instances have been offered. A person who deletes one
+# does not get it back on the next launch.
+SHADERS_MARK = ".wasd-shaders-seeded-2"
+SHADERS_STAGING = ".wasd-shaders-seed"
+SHADERS_MINECRAFT = "1.21.11"
+SHADERS_LOADER = "0.20.1"
+SHADERS_LWJGL = "3.3.3"
+_MODRINTH = "https://cdn.modrinth.com/data/"
+# Folder inside .minecraft, file name, size, sha512, address.
+SHADERS_FILES = (
+    (
+        "mods",
+        "fabric-api-0.141.7+1.21.11.jar",
+        2426111,
+        "23758d496268e905b228311dd61fe1c5409323f5ae703d618bce47f50553d1bd"
+        "882aec218a831079ebf98702646a5f1e12a2c50746a6a1e04c0ddccd8f267487",
+        _MODRINTH + "P7dR8mSH/versions/aBAd8A8F/fabric-api-0.141.7%2B1.21.11.jar",
+    ),
+    (
+        "mods",
+        "sodium-fabric-0.8.15+mc1.21.11.jar",
+        1915377,
+        "3b1b7f8616e65abeff433f7f104b58aa23ae8dc600452bbf44fc31fa384732a5"
+        "d006df332dfb9784cf2a2eac220fc48ebc7547c023ad564f404a034b4b20fdb5",
+        _MODRINTH + "AANobbMI/versions/YDluZZCl/sodium-fabric-0.8.15%2Bmc1.21.11.jar",
+    ),
+    (
+        "mods",
+        "iris-fabric-1.10.8+mc1.21.11.jar",
+        2807718,
+        "f0cad4b6af593b6fc25738c4ef5a2b346125f9693d25a0d486858e54798d2ea8"
+        "7b24d1497e1bb4391729d7d9e490f42771f7fb468d4e1420e372d8643f9e2055",
+        _MODRINTH + "YL57xq9U/versions/ka9PDlsN/iris-fabric-1.10.8%2Bmc1.21.11.jar",
+    ),
+    (
+        "shaderpacks",
+        "ComplementaryReimagined_r5.10.1.zip",
+        567666,
+        "0dd864b05e7682b7321111ffce667b7599bf61f8e99a53790a5fd6911cd16809"
+        "e4b8f381b5d6b316e930e14eafafe1eb8b6e69a99c51459f931078edb224321e",
+        _MODRINTH + "HVnmMxH1/versions/fokAwHpM/ComplementaryReimagined_r5.10.1.zip",
+    ),
+    (
+        "shaderpacks",
+        "ComplementaryUnbound_r5.10.1.zip",
+        567670,
+        "a4dd92aad49c96db70c12e5958febb45aea39db9d05705b9e7cab564c3e24c7b"
+        "41ed39ce900a955747f2505728198b996320117429a26854781ec47264dbad02",
+        _MODRINTH + "R6NEzAwj/versions/6R8q1g3h/ComplementaryUnbound_r5.10.1.zip",
+    ),
+    (
+        "shaderpacks",
+        "BSL_v10.1.9.zip",
+        1137645,
+        "859cce5cb6f4601bdf3e26b94411d3434e080c3af71086910eea558f00b1e5f8"
+        "fd318efe8294caf408a54e1e6e0e7a04e738948bdeefb493de48e23ce88dd250",
+        _MODRINTH + "Q1vvjJYV/versions/UOovZBcu/BSL_v10.1.9.zip",
+    ),
+)
+
+
+def _shaders_pack_json():
+    """The component list PolyMC reads. Fabric needs the intermediary for its Minecraft."""
+    data = {
+        "components": [
+            {
+                "cachedName": "LWJGL 3",
+                "cachedVersion": SHADERS_LWJGL,
+                "cachedVolatile": True,
+                "dependencyOnly": True,
+                "uid": "org.lwjgl3",
+                "version": SHADERS_LWJGL,
+            },
+            {
+                "cachedName": "Minecraft",
+                "cachedRequires": [{"suggests": SHADERS_LWJGL, "uid": "org.lwjgl3"}],
+                "cachedVersion": SHADERS_MINECRAFT,
+                "important": True,
+                "uid": "net.minecraft",
+                "version": SHADERS_MINECRAFT,
+            },
+            {
+                "cachedName": "Intermediary Mappings",
+                "cachedRequires": [{"equals": SHADERS_MINECRAFT, "uid": "net.minecraft"}],
+                "cachedVersion": SHADERS_MINECRAFT,
+                "cachedVolatile": True,
+                "dependencyOnly": True,
+                "uid": "net.fabricmc.intermediary",
+                "version": SHADERS_MINECRAFT,
+            },
+            {
+                "cachedName": "Fabric Loader",
+                "cachedRequires": [{"uid": "net.fabricmc.intermediary"}],
+                "cachedVersion": SHADERS_LOADER,
+                "uid": "net.fabricmc.fabric-loader",
+                "version": SHADERS_LOADER,
+            },
+        ],
+        "formatVersion": 1,
+    }
+    return json.dumps(data, indent=4) + "\n"
+
+
+def _shaders_instance_cfg(name):
+    # Shaders need more than PolyMC's 2 GB default heap.
+    return (
+        "[General]\n"
+        "InstanceType=OneSix\n"
+        "MaxMemAlloc=4096\n"
+        "MinMemAlloc=1024\n"
+        "OverrideMemory=true\n"
+        "iconKey=default\n"
+        f"name={name}\n"
+    )
+
+
+def _shaders_iris_properties(pack):
+    return (
+        "#This file stores configuration options for Iris, the shaders mod.\n"
+        "enableShaders=true\n"
+        f"shaderPack={pack}\n"
+    )
+
+
+def _shaders_checked(path, size, digest):
+    path = Path(path)
+    if path.is_symlink() or not path.is_file() or path.stat().st_size != size:
+        return False
+    sha = hashlib.sha512()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            sha.update(block)
+    return sha.hexdigest() == digest
+
+
+def _shaders_row(row):
+    """One pinned file: folder, name, size, sha512, and a Modrinth address."""
+    if not isinstance(row, tuple) or len(row) != 5:
+        raise LauncherError("A shaders file did not match.")
+    folder, name, size, digest, url = row
+    if folder not in {"mods", "shaderpacks"} or not isinstance(name, str):
+        raise LauncherError("A shaders file did not match.")
+    if not name or name in {".", ".."} or "/" in name or "\\" in name or "\x00" in name:
+        raise LauncherError("A shaders file did not match.")
+    if isinstance(size, bool) or not isinstance(size, int) or size < 1:
+        raise LauncherError("A shaders file did not match.")
+    if not isinstance(digest, str) or len(digest) != 128:
+        raise LauncherError("A shaders file did not match.")
+    if any(ch not in "0123456789abcdef" for ch in digest):
+        raise LauncherError("A shaders file did not match.")
+    if not isinstance(url, str) or not url.startswith("https://cdn.modrinth.com/"):
+        raise LauncherError("A shaders file did not match.")
+    if any(ord(ch) < 33 or ord(ch) == 127 for ch in url):
+        raise LauncherError("A shaders file did not match.")
+    return folder, name, size, digest, url
+
+
+def _shaders_download(fetch, url, dest, deadline=None):
+    """Download one pinned file. A hung Modrinth transfer gives up.
+
+    Launcher downloads keep their own fetch. Only these files get a limit,
+    and only when the real downloader is in use.
+    """
+    dest = Path(dest)
+    if dest.is_symlink():
+        raise LauncherError("A shaders file did not match.")
+    if fetch is not real_fetch:
+        fetch(url, dest)
+        return
+    if os.environ.get("WASD_SELF_CHECK") == "1":
+        raise LauncherError("A shaders file did not match.")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    # All six files share one time budget, so a slow link cannot hold
+    # PolyMC for long.
+    remaining = 180 if deadline is None else int(deadline - time.monotonic())
+    if remaining < 5:
+        raise LauncherError("A shaders file did not match.")
+    code = _stream(
+        [
+            "curl",
+            "-fL",
+            "--connect-timeout",
+            "20",
+            "--max-time",
+            str(min(180, remaining)),
+            "--output",
+            str(dest),
+            url,
+        ],
+        os.environ.copy(),
+    )
+    if code != 0 or dest.is_symlink() or not dest.is_file() or dest.stat().st_size == 0:
+        dest.unlink(missing_ok=True)
+        raise LauncherError("A shaders file did not match.")
+
+
+SHADERS_FAILED = ".wasd-shaders-seed-failed"
+SHADERS_BACKOFF = 24 * 60 * 60
+SHADERS_BUDGET = 120
+
+
+def _shaders_there(path):
+    path = Path(path)
+    return path.exists() or path.is_symlink()
+
+
+def _rename_old_shaders(games):
+    """Rename the hardcore image's Minecraft (Shaders) to Shaders (Classic).
+
+    Only an instance WASD seeded is renamed, and only when Shaders (Classic)
+    is not there yet. The folder moves as it is, so worlds and settings stay.
+    """
+    games = Path(games)
+    instances = games / "instances"
+    old_mark = games / SHADERS_OLD_MARK
+    if games.is_symlink() or not games.is_dir() or instances.is_symlink():
+        return False
+    if old_mark.is_symlink() or not old_mark.is_file():
+        return False
+    old = instances / SHADERS_OLD_INSTANCE
+    classic = instances / SHADERS_CLASSIC
+    if old.is_symlink() or not old.is_dir() or _shaders_there(classic):
+        return False
+    old.rename(classic)
+    cfg = classic / "instance.cfg"
+    if not cfg.is_symlink() and cfg.is_file():
+        lines = cfg.read_text(encoding="utf-8").splitlines(keepends=True)
+        renamed = [
+            f"name={SHADERS_CLASSIC}" + line[len(line.rstrip("\r\n")):]
+            if line.startswith("name=")
+            else line
+            for line in lines
+        ]
+        if renamed != lines:
+            cfg.write_text("".join(renamed), encoding="utf-8")
+    return True
+
+
+def _seed_shaders(games, fetch, files=None, backoff=False):
+    """Add Shaders (Classic) and Shaders (Realistic). It never replaces one.
+
+    Each instance is built beside instances and moved in with one rename, so
+    PolyMC never sees half of it. The pinned files are downloaded once and
+    copied into each instance. A download that fails leaves nothing new
+    behind and no mark, and the next launch tries again. Returns True when an
+    instance was added. files is the pinned list. The self-check passes a
+    stand-in.
+    """
+    games = Path(games)
+    if games.is_symlink() or not games.is_dir():
+        return False
+    instances = games / "instances"
+    mark = games / SHADERS_MARK
+    staging = games / SHADERS_STAGING
+
+    def drop_staging():
+        if not _shaders_there(staging):
+            return
+        try:
+            _unlink_tree(staging)
+        except OSError as exc:
+            feed_log(f"The shaders instances were not added: {type(exc).__name__}\n")
+
+    failed = games / SHADERS_FAILED
+    if instances.is_symlink():
+        drop_staging()
+        return False
+    try:
+        _rename_old_shaders(games)
+    except OSError as exc:
+        feed_log(f"{SHADERS_OLD_INSTANCE} was not renamed: {type(exc).__name__}\n")
+    if _shaders_there(mark):
+        drop_staging()
+        return False
+    old_mark = games / SHADERS_OLD_MARK
+    # The first hardcore seed offered Minecraft (Shaders). If that mark is
+    # there and neither it nor Shaders (Classic) is, the person deleted it.
+    classic_deleted = _shaders_there(old_mark) and not _shaders_there(
+        instances / SHADERS_OLD_INSTANCE
+    )
+    wanted = []
+    for name, pack in SHADERS_INSTANCES:
+        if _shaders_there(instances / name):
+            continue
+        if name == SHADERS_CLASSIC and classic_deleted:
+            continue
+        wanted.append((name, pack))
+    if not wanted:
+        drop_staging()
+        mark.write_text("\n".join(name for name, _pack in SHADERS_INSTANCES) + "\n", encoding="utf-8")
+        return False
+    if backoff:
+        # After a failed try, PolyMC opens without waiting for a day.
+        try:
+            if time.time() - failed.lstat().st_mtime < SHADERS_BACKOFF:
+                return False
+        except OSError:
+            pass
+    deadline = time.monotonic() + SHADERS_BUDGET
+    added = False
+    try:
+        chosen = tuple(SHADERS_FILES if files is None else files)
+        if not chosen:
+            raise LauncherError("A shaders file did not match.")
+        rows = [_shaders_row(row) for row in chosen]
+        if _shaders_there(staging):
+            _unlink_tree(staging)
+        staging.mkdir()
+        shared = staging / "files"
+        for folder in ("mods", "shaderpacks"):
+            (shared / folder).mkdir(parents=True)
+        for folder, name, size, digest, url in rows:
+            dest = shared / folder / name
+            _shaders_download(fetch, url, dest, deadline)
+            if not _shaders_checked(dest, size, digest):
+                raise LauncherError("A shaders file did not match.")
+        for name, pack in wanted:
+            built = staging / name
+            minecraft = built / ".minecraft"
+            for folder in ("mods", "shaderpacks", "config"):
+                (minecraft / folder).mkdir(parents=True)
+            for folder, file_name, _size, _digest, _url in rows:
+                shutil.copyfile(shared / folder / file_name, minecraft / folder / file_name)
+            (built / "mmc-pack.json").write_text(_shaders_pack_json(), encoding="utf-8")
+            (built / "instance.cfg").write_text(_shaders_instance_cfg(name), encoding="utf-8")
+            (minecraft / "config" / "iris.properties").write_text(
+                _shaders_iris_properties(pack), encoding="utf-8"
+            )
+        instances.mkdir(exist_ok=True)
+        if instances.is_symlink():
+            return False
+        for name, _pack in wanted:
+            target = instances / name
+            if _shaders_there(target):
+                continue
+            (staging / name).rename(target)
+            added = True
+        mark.write_text("\n".join(name for name, _pack in SHADERS_INSTANCES) + "\n", encoding="utf-8")
+        if failed.is_file() and not failed.is_symlink():
+            failed.unlink()
+    except Exception as exc:
+        # Offline or a bad download must not stop PolyMC from opening.
+        detail = str(exc) if isinstance(exc, LauncherError) else type(exc).__name__
+        feed_log(f"The shaders instances were not added: {detail}\n")
+        if backoff and not failed.is_symlink():
+            try:
+                failed.write_text(f"{int(time.time())}\n", encoding="utf-8")
+            except OSError:
+                pass
+        return added
+    finally:
+        drop_staging()
+    return added
+
+
+def _self_check_shaders():
+    """Both shaders instances are added on every channel and never replace one."""
+    import tempfile
+
+    held_channel = os.environ.get("WASD_CHANNEL")
+    held_file = os.environ.get("WASD_CHANNEL_FILE")
+    payload = b"x"
+    digest = hashlib.sha512(payload).hexdigest()
+    tiny = (
+        (
+            "mods",
+            "tiny.jar",
+            1,
+            digest,
+            "https://cdn.modrinth.com/data/test/tiny.jar",
+        ),
+    )
+    pins = {
+        "fabric-api-0.141.7+1.21.11.jar": (2426111, "mods"),
+        "sodium-fabric-0.8.15+mc1.21.11.jar": (1915377, "mods"),
+        "iris-fabric-1.10.8+mc1.21.11.jar": (2807718, "mods"),
+        "ComplementaryReimagined_r5.10.1.zip": (567666, "shaderpacks"),
+        "ComplementaryUnbound_r5.10.1.zip": (567670, "shaderpacks"),
+        "BSL_v10.1.9.zip": (1137645, "shaderpacks"),
+    }
+    names = [name for name, _pack in SHADERS_INSTANCES]
+
+    def restore():
+        if held_channel is None:
+            os.environ.pop("WASD_CHANNEL", None)
+        else:
+            os.environ["WASD_CHANNEL"] = held_channel
+        if held_file is None:
+            os.environ.pop("WASD_CHANNEL_FILE", None)
+        else:
+            os.environ["WASD_CHANNEL_FILE"] = held_file
+
+    def fetcher(log, body=payload):
+        def fetch(url, dest):
+            log.append(url)
+            dest = Path(dest)
+            if dest.is_symlink():
+                raise LauncherError("A shaders file did not match.")
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(body)
+        return fetch
+
+    def planted(games, version):
+        binary = _java_binary(games, version)
+        binary.parent.mkdir(parents=True)
+        binary.write_bytes(b"#!/bin/sh\n")
+        binary.chmod(0o755)
+        return binary
+
+    def assert_clean(games, label):
+        for name in names:
+            if _shaders_there(games / "instances" / name):
+                raise SystemExit(f"{label} left {name}")
+        if _shaders_there(games / SHADERS_MARK):
+            raise SystemExit(f"{label} left a mark")
+        if _shaders_there(games / SHADERS_STAGING):
+            raise SystemExit(f"{label} left a half-built instance")
+
+    def check_made(games, name, pack, label):
+        target = games / "instances" / name
+        minecraft = target / ".minecraft"
+        if (target / "minecraft").exists():
+            raise SystemExit("PolyMC would ignore .minecraft")
+        if (minecraft / "mods" / "tiny.jar").read_bytes() != payload:
+            raise SystemExit(f"{label}: the mod was not placed in {name}")
+        if not (minecraft / "shaderpacks").is_dir() or not (minecraft / "config").is_dir():
+            raise SystemExit(f"{label}: the shader folders were not placed in {name}")
+        if (target / "mmc-pack.json").read_text(encoding="utf-8") != _shaders_pack_json():
+            raise SystemExit(f"{label}: mmc-pack.json does not match in {name}")
+        if (target / "instance.cfg").read_text(encoding="utf-8") != _shaders_instance_cfg(name):
+            raise SystemExit(f"{label}: instance.cfg does not match in {name}")
+        iris = (minecraft / "config" / "iris.properties").read_text(encoding="utf-8")
+        if iris != _shaders_iris_properties(pack):
+            raise SystemExit(f"{label}: iris.properties does not enable {pack} in {name}")
+
+    def old_seed(games, saves=True):
+        """What the first hardcore seed left: Minecraft (Shaders) and its mark."""
+        old = games / "instances" / SHADERS_OLD_INSTANCE
+        (old / ".minecraft" / "saves" / "World").mkdir(parents=True)
+        if saves:
+            (old / ".minecraft" / "saves" / "World" / "level.dat").write_bytes(b"world")
+        (old / ".minecraft" / "options.txt").write_text("fov:0.5\n", encoding="utf-8")
+        (old / "instance.cfg").write_text(
+            _shaders_instance_cfg(SHADERS_OLD_INSTANCE) + "notes=kept\n", encoding="utf-8"
+        )
+        (games / SHADERS_OLD_MARK).write_text(SHADERS_OLD_INSTANCE + "\n", encoding="utf-8")
+        return old
+
+    try:
+        if os.environ.get("WASD_SELF_CHECK") != "1":
+            raise SystemExit("the shaders check ran without the self-check guard")
+        if SHADERS_MINECRAFT != "1.21.11" or _java_for_minecraft(SHADERS_MINECRAFT) != "21":
+            raise SystemExit("the shaders instance is not on Java 21")
+        if SHADERS_LOADER != "0.20.1" or SHADERS_LWJGL != "3.3.3":
+            raise SystemExit("the shaders instance is not on Fabric Loader 0.20.1")
+        if SHADERS_INSTANCES != (
+            ("Shaders (Classic)", "ComplementaryReimagined_r5.10.1.zip"),
+            ("Shaders (Realistic)", "ComplementaryUnbound_r5.10.1.zip"),
+        ):
+            raise SystemExit("the shaders instances are not Classic and Realistic")
+        for name in names + [SHADERS_OLD_INSTANCE]:
+            if "/" in name or name.startswith("."):
+                raise SystemExit("a shaders instance name is not a single folder")
+        if SHADERS_MARK == SHADERS_OLD_MARK:
+            raise SystemExit("the old hardcore mark would stop Shaders (Realistic)")
+        if len(SHADERS_FILES) != len(pins):
+            raise SystemExit("the shaders file list changed")
+        seen = set()
+        for row in SHADERS_FILES:
+            folder, name, size, file_digest, url = _shaders_row(row)
+            pinned = pins.get(name)
+            if pinned != (size, folder) or name in seen:
+                raise SystemExit(f"{name} is not the pinned shaders file")
+            seen.add(name)
+            if file_digest != row[3]:
+                raise SystemExit(f"{name} has no sha512")
+        pack = json.loads(_shaders_pack_json())
+        components = pack.get("components") if pack.get("formatVersion") == 1 else None
+        if not isinstance(components, list):
+            raise SystemExit("PolyMC would not read the shaders pack")
+        by_uid = {item.get("uid"): item for item in components}
+        expected = {
+            "org.lwjgl3": SHADERS_LWJGL,
+            "net.minecraft": SHADERS_MINECRAFT,
+            "net.fabricmc.intermediary": SHADERS_MINECRAFT,
+            "net.fabricmc.fabric-loader": SHADERS_LOADER,
+        }
+        if set(by_uid) != set(expected):
+            raise SystemExit("the shaders pack has the wrong components")
+        for uid, version in expected.items():
+            if by_uid[uid].get("version") != version:
+                raise SystemExit(f"{uid} is the wrong version")
+        lwjgl = by_uid["org.lwjgl3"]
+        intermediary = by_uid["net.fabricmc.intermediary"]
+        if lwjgl.get("cachedVolatile") is not True or lwjgl.get("dependencyOnly") is not True:
+            raise SystemExit("LWJGL was not left for PolyMC to download")
+        if intermediary.get("cachedVolatile") is not True or intermediary.get("dependencyOnly") is not True:
+            raise SystemExit("the intermediary was not left for PolyMC to download")
+        if by_uid["net.minecraft"].get("important") is not True:
+            raise SystemExit("Minecraft was not marked important")
+        if by_uid["net.fabricmc.fabric-loader"].get("dependencyOnly"):
+            raise SystemExit("Fabric Loader was hidden")
+        for name in names:
+            if _shaders_instance_cfg(name) != (
+                "[General]\n"
+                "InstanceType=OneSix\n"
+                "MaxMemAlloc=4096\n"
+                "MinMemAlloc=1024\n"
+                "OverrideMemory=true\n"
+                "iconKey=default\n"
+                f"name={name}\n"
+            ):
+                raise SystemExit(f"PolyMC would not recognize {name}")
+            if "OverrideJavaLocation" in _shaders_instance_cfg(name) or "JavaPath" in _shaders_instance_cfg(name):
+                raise SystemExit("the shaders instance pinned a Java before the games drive had one")
+        if _shaders_iris_properties("ComplementaryUnbound_r5.10.1.zip") != (
+            "#This file stores configuration options for Iris, the shaders mod.\n"
+            "enableShaders=true\n"
+            "shaderPack=ComplementaryUnbound_r5.10.1.zip\n"
+        ):
+            raise SystemExit("shaders would not be on")
+
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+
+            def fresh(name):
+                games = root / name
+                games.mkdir()
+                return games
+
+            # Fresh seeding on both channels, and from the channel file.
+            channel = root / "channel"
+            for label, env_channel, file_text in (
+                ("hardcore", "hardcore", None),
+                ("normal", "normal", None),
+                ("the normal channel file", None, "normal\n"),
+                ("the hardcore channel file", None, "hardcore\n"),
+            ):
+                os.environ.pop("WASD_CHANNEL", None)
+                os.environ.pop("WASD_CHANNEL_FILE", None)
+                if env_channel is not None:
+                    os.environ["WASD_CHANNEL"] = env_channel
+                if file_text is not None:
+                    channel.write_text(file_text, encoding="utf-8")
+                    os.environ["WASD_CHANNEL_FILE"] = str(channel)
+                made = fresh("made-" + label.replace(" ", "-"))
+                calls = []
+                if not _seed_shaders(made, fetcher(calls), tiny) or calls != [tiny[0][4]]:
+                    raise SystemExit(f"{label} did not add both shaders instances with one download")
+                for name, shader_pack in SHADERS_INSTANCES:
+                    check_made(made, name, shader_pack, label)
+                if (made / "instances" / SHADERS_OLD_INSTANCE).exists():
+                    raise SystemExit(f"{label} added the old Minecraft (Shaders) name")
+                if (made / SHADERS_MARK).read_text(encoding="utf-8") != "\n".join(names) + "\n":
+                    raise SystemExit(f"{label}: the shaders instances were not marked")
+                again = []
+                if _seed_shaders(made, fetcher(again), tiny) or again:
+                    raise SystemExit(f"{label}: existing shaders instances were downloaded again")
+                classic = made / "instances" / SHADERS_CLASSIC
+                cfg = classic / "instance.cfg"
+                cfg.write_text(cfg.read_text(encoding="utf-8") + "UserNote=kept\n", encoding="utf-8")
+                (classic / ".minecraft" / "mods" / "tiny.jar").write_bytes(b"y")
+                shutil.rmtree(made / "instances" / SHADERS_REALISTIC)
+                if _seed_shaders(made, fetcher(again), tiny) or again:
+                    raise SystemExit(f"{label}: a deleted shaders instance came back")
+                if (made / "instances" / SHADERS_REALISTIC).exists():
+                    raise SystemExit(f"{label}: a deleted shaders instance was recreated")
+                if (classic / ".minecraft" / "mods" / "tiny.jar").read_bytes() != b"y":
+                    raise SystemExit(f"{label}: a changed mod was replaced")
+                if "UserNote=kept" not in cfg.read_text(encoding="utf-8"):
+                    raise SystemExit(f"{label}: a changed instance.cfg was replaced")
+                java = planted(made, "21")
+                _assign_instance_java(made)
+                text = cfg.read_text(encoding="utf-8")
+                if text.count("JavaPath=") != 1 or f"JavaPath={java}" not in text:
+                    raise SystemExit(f"the shaders instance was not given Java 21: {text!r}")
+                if "OverrideJavaLocation=true" not in text or "MaxMemAlloc=4096" not in text:
+                    raise SystemExit(f"the shaders instance lost its settings: {text!r}")
+                if "UserNote=kept" not in text or f"name={SHADERS_CLASSIC}" not in text:
+                    raise SystemExit("Java setup replaced a person's note")
+
+            os.environ["WASD_CHANNEL"] = "hardcore"
+            os.environ.pop("WASD_CHANNEL_FILE", None)
+
+            # Upgrade from the first hardcore seed: rename, keep worlds, add Realistic.
+            upgrade = fresh("upgrade")
+            old = old_seed(upgrade)
+            calls = []
+            if not _seed_shaders(upgrade, fetcher(calls), tiny) or calls != [tiny[0][4]]:
+                raise SystemExit("the upgrade did not add Shaders (Realistic)")
+            if old.exists():
+                raise SystemExit("Minecraft (Shaders) was not renamed")
+            classic = upgrade / "instances" / SHADERS_CLASSIC
+            if (classic / ".minecraft" / "saves" / "World" / "level.dat").read_bytes() != b"world":
+                raise SystemExit("the rename lost a world")
+            if (classic / ".minecraft" / "options.txt").read_text(encoding="utf-8") != "fov:0.5\n":
+                raise SystemExit("the rename lost the options")
+            text = (classic / "instance.cfg").read_text(encoding="utf-8")
+            if f"name={SHADERS_CLASSIC}\n" not in text or "notes=kept\n" not in text or "Minecraft" in text:
+                raise SystemExit(f"the renamed instance.cfg is wrong: {text!r}")
+            check_made(upgrade, SHADERS_REALISTIC, "ComplementaryUnbound_r5.10.1.zip", "the upgrade")
+            calls = []
+            if _seed_shaders(upgrade, fetcher(calls), tiny) or calls:
+                raise SystemExit("the upgraded shaders instances were seeded again")
+
+            # The old instance was deleted before the upgrade: only Realistic comes.
+            deleted = fresh("deleted-old")
+            (deleted / SHADERS_OLD_MARK).write_text(SHADERS_OLD_INSTANCE + "\n", encoding="utf-8")
+            calls = []
+            if not _seed_shaders(deleted, fetcher(calls), tiny):
+                raise SystemExit("Shaders (Realistic) was not added after the old mark")
+            if (deleted / "instances" / SHADERS_CLASSIC).exists():
+                raise SystemExit("a deleted Minecraft (Shaders) came back as Shaders (Classic)")
+            check_made(deleted, SHADERS_REALISTIC, "ComplementaryUnbound_r5.10.1.zip", "the old mark")
+
+            # Both names there: keep both, rename nothing.
+            both = fresh("both-names")
+            old = old_seed(both)
+            mine = both / "instances" / SHADERS_CLASSIC
+            mine.mkdir()
+            (mine / "instance.cfg").write_text("name=Mine\n", encoding="utf-8")
+            _seed_shaders(both, fetcher([]), tiny)
+            if not old.is_dir() or (mine / "instance.cfg").read_text(encoding="utf-8") != "name=Mine\n":
+                raise SystemExit("the rename replaced an existing Shaders (Classic)")
+
+            linked_real = fresh("linked-real")
+            linked = root / "linked"
+            linked.symlink_to(linked_real)
+            calls = []
+            if _seed_shaders(linked, fetcher(calls), tiny) or calls:
+                raise SystemExit("a linked games folder was seeded")
+            assert_clean(linked_real, "a linked games folder")
+
+            owned = fresh("owned")
+            (owned / "instances").mkdir()
+            person = owned / "instances" / SHADERS_CLASSIC
+            person.mkdir()
+            (person / "instance.cfg").write_text("name=Mine\nkept=yes\n", encoding="utf-8")
+            calls = []
+            if not _seed_shaders(owned, fetcher(calls), tiny):
+                raise SystemExit("a person's instance stopped the other shaders instance")
+            if (person / "instance.cfg").read_text(encoding="utf-8") != "name=Mine\nkept=yes\n":
+                raise SystemExit("a person's instance.cfg changed")
+            check_made(owned, SHADERS_REALISTIC, "ComplementaryUnbound_r5.10.1.zip", "a person's instance")
+
+            outside = root / "precious"
+            outside.mkdir()
+            (outside / "keep.txt").write_text("safe\n", encoding="utf-8")
+            linked_instance = fresh("linked-instance")
+            (linked_instance / "instances").mkdir()
+            (linked_instance / "instances" / SHADERS_CLASSIC).symlink_to(outside)
+            (linked_instance / "instances" / SHADERS_REALISTIC).symlink_to(outside)
+            calls = []
+            if _seed_shaders(linked_instance, fetcher(calls), tiny) or calls:
+                raise SystemExit("a linked instance was replaced")
+            if (outside / "keep.txt").read_text(encoding="utf-8") != "safe\n":
+                raise SystemExit("a linked instance was followed")
+            linked_old = fresh("linked-old")
+            (linked_old / "instances").mkdir()
+            (linked_old / "instances" / SHADERS_OLD_INSTANCE).symlink_to(outside)
+            (linked_old / SHADERS_OLD_MARK).write_text(SHADERS_OLD_INSTANCE + "\n", encoding="utf-8")
+            _seed_shaders(linked_old, fetcher([]), tiny)
+            if not (linked_old / "instances" / SHADERS_OLD_INSTANCE).is_symlink():
+                raise SystemExit("a linked Minecraft (Shaders) was renamed")
+            if (outside / "keep.txt").read_text(encoding="utf-8") != "safe\n":
+                raise SystemExit("a linked instance was followed")
+
+            leftover = fresh("leftover")
+            (leftover / "instances" / SHADERS_CLASSIC).mkdir(parents=True)
+            (leftover / "instances" / SHADERS_CLASSIC / "instance.cfg").write_text(
+                "name=Mine\n", encoding="utf-8"
+            )
+            half = leftover / SHADERS_STAGING
+            half.mkdir()
+            (half / "half.txt").write_text("x\n", encoding="utf-8")
+            _seed_shaders(leftover, fetcher([]), tiny)
+            if half.exists() or (leftover / "instances" / SHADERS_CLASSIC / "mmc-pack.json").exists():
+                raise SystemExit("a half-built instance was left beside a person's")
+            if (leftover / "instances" / SHADERS_CLASSIC / "instance.cfg").read_text(encoding="utf-8") != "name=Mine\n":
+                raise SystemExit("a half-built instance replaced a person's")
+
+            marked = fresh("marked")
+            (marked / SHADERS_MARK).write_text("\n".join(names) + "\n", encoding="utf-8")
+            calls = []
+            if _seed_shaders(marked, fetcher(calls), tiny) or calls:
+                raise SystemExit("deleted shaders instances came back")
+            if (marked / "instances").exists():
+                raise SystemExit("deleted shaders instances were recreated")
+
+            calls = []
+            bad_hash = fresh("bad-hash")
+            bad = (("mods", "tiny.jar", 1, "0" * 128, tiny[0][4]),)
+            if _seed_shaders(bad_hash, fetcher(calls), bad):
+                raise SystemExit("a bad shader file was kept")
+            assert_clean(bad_hash, "a bad shader file")
+            if not calls:
+                raise SystemExit("a bad shader file was not downloaded")
+            calls = []
+            if not _seed_shaders(bad_hash, fetcher(calls), tiny) or len(calls) != 1:
+                raise SystemExit("a failed shader seed did not retry")
+
+            offline = fresh("offline")
+            def explode(url, dest):
+                raise OSError("offline")
+            if _seed_shaders(offline, explode, tiny):
+                raise SystemExit("an offline shader seed was kept")
+            assert_clean(offline, "an offline shader seed")
+
+            backed = fresh("backoff")
+            if _seed_shaders(backed, explode, tiny, backoff=True):
+                raise SystemExit("an offline shader seed with backoff was kept")
+            if not (backed / SHADERS_FAILED).is_file():
+                raise SystemExit("a failed shader seed did not back off")
+            calls = []
+            if _seed_shaders(backed, fetcher(calls), tiny, backoff=True) or calls:
+                raise SystemExit("a shader seed retried inside its backoff")
+            if not _seed_shaders(backed, fetcher(calls), tiny) or (backed / SHADERS_FAILED).exists():
+                raise SystemExit("a shader seed did not recover after its backoff")
+
+            refused = fresh("refused")
+            calls = []
+            escaped = (("mods", "../escape.jar", 1, digest, tiny[0][4]),)
+            foreign = (("mods", "tiny.jar", 1, digest, "https://example.com/tiny.jar"),)
+            if _seed_shaders(refused, fetcher(calls), escaped) or _seed_shaders(refused, fetcher(calls), foreign):
+                raise SystemExit("a shaders file left Modrinth")
+            if calls or (refused / "escape.jar").exists():
+                raise SystemExit("a shaders file left its folder")
+            assert_clean(refused, "a refused shader file")
+            if _seed_shaders(refused, fetcher(calls), ()):
+                raise SystemExit("an empty shader list was installed")
+
+            direct = fresh("direct")
+            if _seed_shaders(direct, real_fetch, tiny):
+                raise SystemExit("self-check downloaded a shader pack")
+            assert_clean(direct, "self-check")
+
+            staging_link = fresh("staging-link")
+            kept = root / "staging-precious"
+            kept.mkdir()
+            (kept / "keep.txt").write_text("safe\n", encoding="utf-8")
+            (staging_link / SHADERS_STAGING).symlink_to(kept)
+            calls = []
+            if not _seed_shaders(staging_link, fetcher(calls), tiny):
+                raise SystemExit("a linked staging folder stopped the instance")
+            if (kept / "keep.txt").read_text(encoding="utf-8") != "safe\n":
+                raise SystemExit("shader staging followed a link")
+            if (staging_link / SHADERS_STAGING).exists():
+                raise SystemExit("shader staging was left behind")
+
+            home = root / "home"
+            games = fresh("prepare")
+            home.mkdir()
+            for version in ("21", "17", "8"):
+                planted(games, version)
+            env = {}
+            try:
+                _prepare_native(env, home, CATALOG["PolyMC (modded Minecraft)"], games, explode)
+            except Exception as exc:
+                raise SystemExit(f"PolyMC did not open when shaders could not download: {exc}") from exc
+            assert_clean(games, "PolyMC")
+            cfg_text = (games / "polymc.cfg").read_text(encoding="utf-8")
+            if f"JavaPath={_java_binary(games, '21')}" not in cfg_text or "MaxMemAlloc=8192" in cfg_text:
+                raise SystemExit(f"PolyMC changed its own setup: {cfg_text!r}")
+            if "POLYMC_JAVA_PATHS" not in env:
+                raise SystemExit("PolyMC lost its Java list")
+    finally:
+        restore()
+
+
 def _prepare_native(env, home, launcher, games, fetch, program=None):
     _browser_env(env, home)
     _game_preload(env, home)
@@ -1512,8 +2345,18 @@ def _prepare_native(env, home, launcher, games, fetch, program=None):
         # Before the preview starts, so a game does not download its Proton.
         _epic_sync_proton(home, env, program)
     if launcher.launcher_id in JAVA_CONFIG:
-        _ensure_java(games, fetch)
+        try:
+            _ensure_java(games, fetch)
+        except LauncherError:
+            # Offline: the launcher still opens. Java is fetched next time,
+            # and an instance that needs it says so inside the launcher.
+            if not _usable_java(_java_binary(games, "21")):
+                feed_log("Java was not downloaded. The launcher opens without it.\n")
+                _java_env(env, launcher, games)
+                return
         _write_java_path(games, launcher)
+        if launcher.launcher_id == "minecraft-modded":
+            _seed_shaders(games, fetch, backoff=True)
         _assign_instance_java(games)
         _raise_memory(games, launcher)
         _java_env(env, launcher, games)
@@ -1821,8 +2664,9 @@ def launch_env(prefix, launcher, slot="", games=""):
         "WINEDLLOVERRIDES",
     ):
         env.pop(key, None)
-    # The game power helper watches this on the running program to keep the screen on.
-    env["WASD_GAME"] = "1"
+    # WASD_GAME (the game power helper's mark) is set only for a game launch;
+    # see launch_installed. A launcher window left open is not a game.
+    env.pop("WASD_GAME", None)
     # ostree has no FUSE for an AppImage to mount itself.
     env["APPIMAGE_EXTRACT_AND_RUN"] = "1"
     for key, value in launcher.native_env:
@@ -2367,7 +3211,7 @@ def umu_env(prefix, launcher):
     env = os.environ.copy()
     env["WINEPREFIX"] = str(prefix)
     env["GAMEID"] = "umu-default"
-    env["WASD_GAME"] = "1"
+    env.pop("WASD_GAME", None)
     # A native launcher is shown this account's id. Wine has to keep the
     # namespace id, because that id owns the prefix.
     env.pop("WASD_SPOOF_UID", None)
@@ -3201,7 +4045,25 @@ def real_fetch(url, dest):
     if dest.is_symlink():
         raise LauncherError("Could not open that launcher.")
     dest.parent.mkdir(parents=True, exist_ok=True)
-    code = _stream(["curl", "-fL", "--output", str(dest), url], os.environ.copy())
+    # A dead or stalled link gives up instead of hanging the launcher.
+    code = _stream(
+        [
+            "curl",
+            "-fL",
+            "--connect-timeout",
+            "20",
+            "--speed-limit",
+            "10240",
+            "--speed-time",
+            "60",
+            "--retry",
+            "2",
+            "--output",
+            str(dest),
+            url,
+        ],
+        os.environ.copy(),
+    )
     if code != 0 or not dest.is_file() or dest.stat().st_size == 0:
         dest.unlink(missing_ok=True)
         raise LauncherError("Could not open that launcher.")
@@ -3353,6 +4215,10 @@ def launch_installed(home, name, runner, root=None, fetch=None, extra=(), progra
     if fetch is None:
         fetch = FETCH
     env = launch_env(prefix, launcher, _mount_slot(launcher, prefix, home), games)
+    if extra or program_parts:
+        # A game shortcut: its launch link or its own program. The game
+        # power helper keeps the screen on while this runs.
+        env["WASD_GAME"] = "1"
     program = _curseforge_program(env, launcher, program)
     if launcher.bundle_libs:
         _bundle_env(env, _archive_root(home, launcher))
@@ -3851,8 +4717,8 @@ def self_check():
             raise SystemExit(f"the prefix was not prepared with umu: {calls}")
         if calls[0][1].get("GAMEID") != "umu-default" or calls[0][1].get("WINEPREFIX") != str(prefix):
             raise SystemExit("the prefix environment was wrong")
-        if calls[0][1].get("WASD_GAME") != "1":
-            raise SystemExit("a launcher was not marked as a game")
+        if calls[0][1].get("WASD_GAME") == "1":
+            raise SystemExit("a launcher setup was marked as a game")
         if calls[0][1].get("STORE") != "battlenet" or calls[0][1].get("WINE_SIMULATE_WRITECOPY") != "1":
             raise SystemExit("Battle.net did not turn on write-copy")
         if calls[0][1].get("WASD_SPOOF_UID") or calls[0][1].get("WASD_OPEN_SOCKET"):
@@ -4053,6 +4919,11 @@ def self_check():
             expected = [launcher.setup_url]
             if launcher.launcher_id in JAVA_CONFIG:
                 expected.extend(url for _version, url in JAVA_RUNTIMES)
+            if launcher.launcher_id == "minecraft-modded":
+                # PolyMC also seeds the shaders instances on every channel.
+                # This stand-in download does not match the pinned file, so
+                # only the first shaders file is fetched.
+                expected.append(SHADERS_FILES[0][4])
             if fetches[before:] != expected:
                 raise SystemExit(f"{name} did not use its published program: {fetches[before:]}")
             if any(
@@ -4077,7 +4948,7 @@ def self_check():
                 pass
             else:
                 raise SystemExit(f"{name} was launched from its games folder")
-            if env.get("APPIMAGE_EXTRACT_AND_RUN") != "1" or env.get("WASD_GAME") != "1":
+            if env.get("APPIMAGE_EXTRACT_AND_RUN") != "1" or env.get("WASD_GAME") == "1":
                 raise SystemExit(f"{name} would not run its own program")
             if any(key in env for key in ("GAMEID", "WINEPREFIX", "PROTONPATH")):
                 raise SystemExit(f"{name} was given a Wine prefix")
@@ -4262,12 +5133,20 @@ def self_check():
                     raise SystemExit(f"{name} left its games folder as a real directory")
 
         check_native("Minecraft Bedrock", "minecraft-bedrock", "BOL_HOME")
-        check_native("PolyMC (modded Minecraft)", "minecraft-modded", "--dir")
+        held_channel = os.environ.get("WASD_CHANNEL")
+        os.environ["WASD_CHANNEL"] = "normal"
+        try:
+            check_native("PolyMC (modded Minecraft)", "minecraft-modded", "--dir")
+        finally:
+            if held_channel is None:
+                os.environ.pop("WASD_CHANNEL", None)
+            else:
+                os.environ["WASD_CHANNEL"] = held_channel
         check_native("MultiMC (modded Minecraft)", "multimc", "--dir")
         check_native("CurseForge (modded Minecraft)", "curseforge", "--no-sandbox")
         check_native("FTB (modded Minecraft)", "ftb", "--no-sandbox")
-        check_native("Spawn", "spawn", "appimage")
-        check_native("Game Jolt", "gamejolt", "folder")
+        check_native("Spawn (AI-generated games)", "spawn", "appimage")
+        check_native("Game Jolt (indie games)", "gamejolt", "folder")
         check_native("Epic Games", "epic-linux", "plain")
         epic_root = home / ".local/share/com.epicgames.eglv2/compat/runtime" / _EPIC_PROTON_FALLBACK
         shim = epic_root / "proton"
@@ -4957,10 +5836,10 @@ def self_check():
     if "Installing the launchers." not in window or 'status === "Installing what you checked."' not in window:
         raise SystemExit("first boot lost the launcher line or the app output")
     launch_block = main[main.index("const launchers = {}"):main.index("launcherOn = launchers")]
-    if 'name === "Game Jolt" || name === "Spawn"' not in launch_block:
+    if 'name === "Game Jolt (indie games)" || name === "Spawn (AI-generated games)"' not in launch_block:
         raise SystemExit("the indie launchers do not start checked")
     for kept_off in CATALOG:
-        if kept_off in ("Game Jolt", "Spawn"):
+        if kept_off in ("Game Jolt (indie games)", "Spawn (AI-generated games)"):
             continue
         if f'name === "{kept_off}"' in launch_block:
             raise SystemExit(f"{kept_off} starts checked")
@@ -5015,6 +5894,19 @@ def self_check():
         raise SystemExit("WASD Launchers has no name box")
     if "launcherScroll" not in launch:
         raise SystemExit("WASD Launchers has no scrollbar")
+    flick_start = launch.index("                Flickable {\n                    id: listFlick\n")
+    flick_block = launch[flick_start:launch.index('objectName: "launcherScroll"', flick_start)]
+    wheel_start = flick_block.find("WheelHandler {")
+    if wheel_start < 0:
+        raise SystemExit("WASD Launchers scrolls at Qt's default wheel speed")
+    wheel_block = flick_block[wheel_start:]
+    if "event.pixelDelta.y * 1.5" not in wheel_block or "event.angleDelta.y / 120 * 72 * 1.5" not in wheel_block:
+        raise SystemExit("WASD Launchers wheel scrolling is not 1.5 times Qt's default step")
+    if "Math.max(0, Math.min(maxY, listFlick.contentY - pixels))" not in wheel_block or \
+            "Math.max(0, listFlick.contentHeight - listFlick.height)" not in wheel_block:
+        raise SystemExit("WASD Launchers wheel scrolling is not kept inside the list")
+    if "event.accepted = true" not in wheel_block:
+        raise SystemExit("WASD Launchers would scroll twice for one wheel turn")
     if CATALOG["Minecraft Java"].setup_url != "https://launcher.mojang.com/download/Minecraft.exe":
         raise SystemExit("Minecraft is not the official launcher")
     if CATALOG["Minecraft Java"].user_link != ("AppData", "Roaming", ".minecraft"):
@@ -5049,6 +5941,7 @@ def self_check():
         or "PolyMC-Linux-amd64-8.1.AppImage" not in modded.setup_url
     ):
         raise SystemExit("PolyMC would enter a user namespace")
+    _self_check_shaders()
     multimc = CATALOG["MultiMC (modded Minecraft)"]
     curse = CATALOG["CurseForge (modded Minecraft)"]
     ftb = CATALOG["FTB (modded Minecraft)"]
@@ -5081,7 +5974,7 @@ def self_check():
         or "ftb-app-linux-1.30.1-x86_64.AppImage" not in ftb.setup_url
     ):
         raise SystemExit("the FTB App would enter a user namespace")
-    spawn = CATALOG["Spawn"]
+    spawn = CATALOG["Spawn (AI-generated games)"]
     if (
         not spawn.native
         or spawn.native_args != ("--no-sandbox",)
@@ -5094,7 +5987,7 @@ def self_check():
         or spawn.setup_name != "Spawn-latest.AppImage"
     ):
         raise SystemExit("Spawn would enter a user namespace")
-    gamejolt = CATALOG["Game Jolt"]
+    gamejolt = CATALOG["Game Jolt (indie games)"]
     if (
         not gamejolt.native
         or gamejolt.native_args

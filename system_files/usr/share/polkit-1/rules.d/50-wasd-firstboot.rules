@@ -1,0 +1,45 @@
+// WASD first boot and live USB helpers.
+//
+// Every org.wasd.* action defaults to auth_admin_keep. Two cases skip the
+// password prompt, for the local active session only:
+//   - the live USB installer (erase, live-info), where the live user is
+//     already the administrator;
+//   - a one-time first-boot step whose /etc/wasd/<step>-set marker is not
+//     written yet. The helper writes that marker, so the step cannot be
+//     repeated without a password afterwards.
+// org.wasd.look (WASD Look) is used after first boot and always asks.
+
+polkit.addRule(function(action, subject) {
+    if (action.id.indexOf("org.wasd.") !== 0) {
+        return polkit.Result.NOT_HANDLED;
+    }
+    if (!subject.local || !subject.active) {
+        return polkit.Result.NOT_HANDLED;
+    }
+    var live = {
+        "org.wasd.erase": true,
+        "org.wasd.live-info": true
+    };
+    var markers = {
+        "org.wasd.choices": "/etc/wasd/look-set",
+        "org.wasd.password": "/etc/wasd/password-set",
+        "org.wasd.wifi": "/etc/wasd/wifi-set",
+        "org.wasd.apps": "/etc/wasd/apps-set",
+        "org.wasd.agents": "/etc/wasd/agents-set"
+    };
+    try {
+        if (live[action.id]) {
+            polkit.spawn(["/usr/bin/sh", "-c",
+                "grep -qE '(^| )rd\\.live\\.image( |$)' /proc/cmdline || " +
+                "[ -n \"$(ls -A /run/initramfs/live 2>/dev/null)\" ]"]);
+            return polkit.Result.YES;
+        }
+        if (markers[action.id]) {
+            polkit.spawn(["/usr/bin/test", "!", "-e", markers[action.id]]);
+            return polkit.Result.YES;
+        }
+    } catch (error) {
+        // A non-zero exit means the marker exists or this is not live.
+    }
+    return polkit.Result.NOT_HANDLED;
+});

@@ -54,6 +54,34 @@ def fail(message):
     raise SystemExit(1)
 
 
+def parse_pin(value):
+    """Return (algorithm, lowercase hex) for a pin, or None when it is malformed.
+
+    A pin is a 64-hex SHA-256 (optionally written sha256:<hex>) or a legacy
+    32-hex MD5. New and updated entries use SHA-256.
+    """
+    value = value.strip().lower()
+    if value.startswith("sha256:"):
+        value = value[len("sha256:"):]
+        algo = "sha256"
+    elif len(value) == 64:
+        algo = "sha256"
+    elif len(value) == 32:
+        algo = "md5"
+    else:
+        return None
+    if len(value) != (64 if algo == "sha256" else 32):
+        return None
+    if any(c not in "0123456789abcdef" for c in value):
+        return None
+    return algo, value
+
+
+def pin_matches(blob, pin):
+    algo, expected = pin
+    return hashlib.new(algo, blob).hexdigest() == expected
+
+
 def read_manifest(path):
     rows = []
     seen = set()
@@ -61,13 +89,17 @@ def read_manifest(path):
         line = line.split("#", 1)[0].strip()
         if not line:
             continue
-        content_id, md5 = line.split()
-        if not content_id.isdigit() or len(md5) != 32:
+        fields = line.split()
+        if len(fields) != 2:
+            fail(f"bad theme pin: {line}")
+        content_id, raw = fields
+        pin = parse_pin(raw)
+        if not content_id.isdigit() or pin is None:
             fail(f"bad theme pin: {line}")
         if content_id in seen:
             fail(f"theme {content_id} is pinned twice")
         seen.add(content_id)
-        rows.append((content_id, md5.lower()))
+        rows.append((content_id, pin))
     if len(rows) < 17:
         fail("the theme pack pin is missing packages")
     return rows
@@ -94,12 +126,12 @@ def fetch_slot(content_id, slot):
         return response.read(), name
 
 
-def download(content_id, md5, cache):
+def download(content_id, pin, cache):
     cached = sorted(cache.glob(f"{content_id}--*")) if cache else []
     for path in cached:
-        digest = hashlib.md5(path.read_bytes()).hexdigest()
-        if digest == md5:
-            return path.read_bytes(), path.name.split("--", 1)[1]
+        cached_blob = path.read_bytes()
+        if pin_matches(cached_blob, pin):
+            return cached_blob, path.name.split("--", 1)[1]
     # The pinned file is not always the first one. WhiteSur's solid Kvantum
     # archive answers HTTP 500, and the translucent archive is the next file.
     last = None
@@ -107,8 +139,7 @@ def download(content_id, md5, cache):
         for attempt in range(3):
             try:
                 blob, name = fetch_slot(content_id, slot)
-                digest = hashlib.md5(blob).hexdigest()
-                if digest != md5:
+                if not pin_matches(blob, pin):
                     break
                 if cache:
                     cache.mkdir(parents=True, exist_ok=True)
@@ -589,6 +620,15 @@ def self_check():
             fail("a real layout script was removed")
         if (real / "metadata.desktop").exists():
             fail("a theme with metadata.json kept the legacy file")
+    sha = hashlib.sha256(b"pin").hexdigest()
+    md = hashlib.md5(b"pin").hexdigest()
+    assert parse_pin(sha) == ("sha256", sha)
+    assert parse_pin("sha256:" + sha.upper()) == ("sha256", sha)
+    assert parse_pin(md) == ("md5", md)
+    assert parse_pin("abc") is None and parse_pin("sha256:" + md) is None
+    assert parse_pin("g" * 32) is None
+    assert pin_matches(b"pin", parse_pin(sha)) and pin_matches(b"pin", parse_pin(md))
+    assert not pin_matches(b"other", parse_pin(sha))
     print("theme self-check ok")
 
 
@@ -605,8 +645,8 @@ def main():
     root = Path(args.root)
     cache = Path(args.cache) if args.cache else None
     rows = read_manifest(Path(args.manifest))
-    for content_id, md5 in rows:
-        blob, name = download(content_id, md5, cache)
+    for content_id, pin in rows:
+        blob, name = download(content_id, pin, cache)
         placed = install_blob(blob, name, root)
         print(f"{content_id} {name}: {', '.join(placed)}")
     apply_default(root)

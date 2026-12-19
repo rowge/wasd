@@ -581,8 +581,15 @@ def write_status(status_id, line):
     blob = f"{status_id}\n{line}\n"
     temporary = STATUS_PATH.with_name(f".wasd-install.status.{status_id}")
     try:
-        temporary.write_text(blob)
-        os.chmod(temporary, 0o644)
+        # /tmp is shared. A name planted there is removed, never followed.
+        try:
+            os.unlink(temporary)
+        except FileNotFoundError:
+            pass
+        fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o644)
+        os.fchmod(fd, 0o644)
+        with os.fdopen(fd, "w") as handle:
+            handle.write(blob)
         os.replace(temporary, STATUS_PATH)
     except OSError:
         return
@@ -1277,8 +1284,9 @@ def bootc_runner(argv, on_line):
     _close_fd(slave)
     chunks = []
     try:
-        with BOOTC_LOG.open("w", encoding="utf-8", errors="replace") as handle:
-            os.chmod(BOOTC_LOG, 0o600)
+        log_fd = os.open(BOOTC_LOG, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        os.fchmod(log_fd, 0o600)
+        with os.fdopen(log_fd, "w", encoding="utf-8", errors="replace") as handle:
             if master is not None:
                 _pump_fd(master, on_line, handle, chunks, tick)
             else:
@@ -1304,7 +1312,7 @@ def games_log(text):
         return
     blob = text if str(text).endswith("\n") else str(text) + "\n"
     try:
-        fd = os.open(GAMES_LOG, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        fd = os.open(GAMES_LOG, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
     except OSError:
         return
     try:
@@ -1972,6 +1980,7 @@ def add_formatted_games(os_device, plan):
         raise GamesProblem("the games drive is the WASD disk")
     root = only_root(typed_rows(os_device, read_table(os_device)))
     wipe, argv, script, mkfs = format_commands(os_device, device)
+    recheck_games_disk(plan)
     run_disk(wipe)
     run_disk(argv, script)
     reread(device)
@@ -1985,6 +1994,26 @@ def add_formatted_games(os_device, plan):
     if fs_type(name) != "btrfs":
         raise GamesProblem("the games filesystem is not btrfs")
     attach_games(root, fs_uuid(name), "btrfs")
+
+
+def recheck_games_disk(plan, listing=None):
+    """The games drive still has the serial, WWN, and size chosen before the copy.
+
+    The copy takes minutes. A drive unplugged in that time can give its
+    kernel name to another disk, so the name alone is not trusted.
+    """
+    try:
+        blob = json.loads(listing if listing is not None else current_lsblk())
+    except (OSError, subprocess.CalledProcessError, json.JSONDecodeError) as exc:
+        raise GamesProblem("the games drive could not be checked again") from exc
+    device = plan.get("device") or ""
+    if device in live_disk_names(blob):
+        raise GamesProblem("the games drive is now the live USB")
+    found = next((row for row in parse_disks(blob) if row["device"] == device), None)
+    if found is None:
+        raise GamesProblem("the games drive is gone")
+    if _identity_mismatch(plan, found.get("serial") or "", found.get("wwn") or "", found.get("bytes") or 0):
+        raise GamesProblem("the games drive changed during the install")
 
 
 def add_kept_games(os_device, plan):
@@ -2245,7 +2274,7 @@ def account_log(text):
         return
     blob = text if str(text).endswith("\n") else str(text) + "\n"
     try:
-        fd = os.open(ACCOUNT_LOG, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        fd = os.open(ACCOUNT_LOG, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
     except OSError:
         return
     try:
@@ -3420,7 +3449,7 @@ def post_log(text):
     blob = redact(text)
     blob = blob if blob.endswith("\n") else blob + "\n"
     try:
-        fd = os.open(POST_LOG, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        fd = os.open(POST_LOG, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
     except OSError:
         return
     try:
@@ -3452,8 +3481,14 @@ def registry_image(source):
     return image
 
 
-def switch_argv(image):
-    """bootc switch for the installed system. It does not fetch or reboot."""
+def switch_argv(image, signed=True):
+    """bootc switch for the installed system. It does not fetch or reboot.
+
+    signed asks bootc to record ostree-image-signed, so later updates are
+    checked against /etc/pki/containers/wasd.pub through the image's
+    containers policy. The unsigned form is only the fallback when this
+    bootc refuses the signed one; the install log says so.
+    """
     if not isinstance(image, str) or not IMAGE_URL.fullmatch(image):
         raise PostProblem(UPDATES_FAILED)
     leaf = image.rsplit("/", 1)[-1]
@@ -3466,14 +3501,10 @@ def switch_argv(image):
         or ENROLLMENT_PASSWORD in image
     ):
         raise PostProblem(UPDATES_FAILED)
-    return [
-        "bootc",
-        "switch",
-        "--mutate-in-place",
-        "--transport",
-        "registry",
-        image,
-    ]
+    argv = ["bootc", "switch", "--mutate-in-place"]
+    if signed:
+        argv.append("--enforce-container-sigpolicy")
+    return argv + ["--transport", "registry", image]
 
 
 def deployment_name_ok(path):
@@ -3568,7 +3599,7 @@ def checked_post(argv, jail):
         root = Path(argv[1]).resolve()
         if not deployment_name_ok(root) or not inside_sysroot(root, jail_path):
             raise PostProblem(UPDATES_FAILED)
-        if argv[2:] != switch_argv(argv[-1]):
+        if argv[2:] not in (switch_argv(argv[-1]), switch_argv(argv[-1], signed=False)):
             raise PostProblem(UPDATES_FAILED)
         return argv
     if argv[0] == "setenforce":
@@ -3786,7 +3817,7 @@ def bootc_present(deploy, jail):
     return path
 
 
-def chroot_argv(deploy, jail, source):
+def chroot_argv(deploy, jail, source, signed=True):
     """chroot into the deployment, then switch. The host's own bootc is not started."""
     original = Path(deploy)
     if original.is_symlink():
@@ -3795,7 +3826,7 @@ def chroot_argv(deploy, jail, source):
     jail_path = Path(jail).resolve()
     if not deployment_name_ok(root) or not inside_sysroot(root, jail_path):
         raise PostProblem(UPDATES_FAILED)
-    argv = ["chroot", str(root), *switch_argv(registry_image(source))]
+    argv = ["chroot", str(root), *switch_argv(registry_image(source), signed=signed)]
     checked_post(argv, jail_path)
     return argv
 
@@ -3843,11 +3874,24 @@ def origin_matches(deploy, jail, image):
         blob = os.read(fd, 4096)
     finally:
         os.close(fd)
-    prefix = "container-image-reference=ostree-unverified-registry:"
     for line in blob.decode("utf-8", errors="replace").splitlines():
-        if line.startswith(prefix) and line[len(prefix):] == image:
+        if origin_reference(line) == image:
             return True
     return False
+
+
+ORIGIN_PREFIXES = (
+    "container-image-reference=ostree-image-signed:docker://",
+    "container-image-reference=ostree-unverified-registry:",
+)
+
+
+def origin_reference(line):
+    """The registry image one origin line names, signed or not, or empty."""
+    for prefix in ORIGIN_PREFIXES:
+        if line.startswith(prefix):
+            return line[len(prefix):]
+    return ""
 
 
 def point_updates(deploy, jail, source):
@@ -3876,7 +3920,13 @@ def point_updates(deploy, jail, source):
         bound = True
         run_post(proc_bind_argv(proc_target, jail), jail)
         proc_bound = True
-        run_post(chroot_argv(deploy, jail, source), jail)
+        try:
+            run_post(chroot_argv(deploy, jail, source), jail)
+        except PostProblem:
+            # Keep the install going. Updates then use the unverified
+            # reference, and the log names it so it can be switched later.
+            post_log("Signed updates were refused. Later updates use an unverified image reference.")
+            run_post(chroot_argv(deploy, jail, source, signed=False), jail)
         switched = True
     except PostProblem as exc:
         if str(exc) == UPDATES_FAILED:
@@ -5041,13 +5091,17 @@ def check_post():
         "bootc",
         "switch",
         "--mutate-in-place",
+        "--enforce-container-sigpolicy",
         "--transport",
         "registry",
         "example:latest",
     ]:
         raise SystemExit(f"the switch command was {switched}")
-    if "--enforce-container-sigpolicy" in switched:
-        raise SystemExit("the switch command requires a signature policy this image does not have")
+    unsigned = switch_argv(image, signed=False)
+    if "--enforce-container-sigpolicy" in unsigned or unsigned[-1] != "example:latest":
+        raise SystemExit(f"the fallback switch command was {unsigned}")
+    if "Signed updates were refused" not in inspect.getsource(point_updates):
+        raise SystemExit("an unsigned fallback is not logged")
     if "--apply" in switched or "containers-storage" in " ".join(switched):
         raise SystemExit("the switch command would fetch or reboot")
     for bad in (
@@ -5114,6 +5168,11 @@ def check_post():
             raise SystemExit("the WASD origin was not recognized")
         if origin_matches(deploy, jail, "example:latest-extra"):
             raise SystemExit("a longer image name matched the origin")
+        origin.write_text(
+            "[origin]\ncontainer-image-reference=ostree-image-signed:docker://example:latest\n"
+        )
+        if not origin_matches(deploy, jail, "example:latest"):
+            raise SystemExit("the signed WASD origin was not recognized")
         origin.unlink()
         origin.symlink_to("original-origin")
         if origin_matches(deploy, jail, "example:latest"):
@@ -6065,6 +6124,14 @@ def self_check():
     }
     assert_games_matches(split_data, games_lsblk)
     assert_games_matches(keep_data, games_lsblk)
+    recheck_games_disk({"device": "nvme1n1", "bytes": 1_000_000_000_000}, json.dumps(games_lsblk))
+    for moved in ({"device": "nvme1n1", "bytes": 2_000_000_000_000}, {"device": "sdz"}, {"device": "sda"}):
+        try:
+            recheck_games_disk(moved, json.dumps(games_lsblk))
+        except GamesProblem:
+            pass
+        else:
+            raise SystemExit(f"a moved games drive was not caught: {moved}")
     assert_games_matches(format_data, games_lsblk)
     windows_games = dict(keep)
     windows_games["games"] = {
@@ -6391,6 +6458,12 @@ def install(payload, defaults_path, status_id):
         plan = games_plan(data, data["device"])
         argv = bootc_argv(data["device"], plan, source)
         stash_home(data["device"], data, plan)
+        # Disk letters can move while the home is saved. Check the same
+        # disks again right before bootc wipes anything.
+        listing = current_lsblk()
+        assert_disk_matches(data, listing)
+        assert_games_matches(data, listing)
+        assert_wipe_matches(data, listing)
 
         def account():
             announce_stage(status_id, "account", spoken)

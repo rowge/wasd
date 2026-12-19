@@ -58,8 +58,8 @@ Window {
             ["PolyMC (modded Minecraft)", "minecraft-modded"],
             ["MultiMC (modded Minecraft)", "multimc"],
             ["CurseForge (modded Minecraft)", "curseforge"],
-            ["Spawn", "spawn"],
-            ["Game Jolt", "gamejolt"]
+            ["Spawn (AI-generated games)", "spawn"],
+            ["Game Jolt (indie games)", "gamejolt"]
         ]
         for (let i = 0; i < rows.length; i++) {
             launcherModel.append({
@@ -380,6 +380,29 @@ Window {
                     boundsBehavior: Flickable.StopAtBounds
                     flickableDirection: Flickable.VerticalFlick
                     interactive: contentHeight > height
+
+                    // The mouse wheel moves the list 1.5 times as far as Qt's default
+                    // Flickable step, which is wheelScrollLines (3) * 24 px per notch.
+                    WheelHandler {
+                        onWheel: function(event) {
+                            var maxY = Math.max(0, listFlick.contentHeight - listFlick.height)
+                            if (maxY <= 0)
+                                return
+                            var pixels = 0
+                            if (event.pixelDelta.y !== 0) {
+                                // Touchpad: pixelDelta is already in pixels.
+                                pixels = event.pixelDelta.y * 1.5
+                            } else if (event.angleDelta.y !== 0) {
+                                // Mouse wheel: one notch is 120, which Qt moves 72 px.
+                                pixels = event.angleDelta.y / 120 * 72 * 1.5
+                            } else {
+                                return
+                            }
+                            listFlick.cancelFlick()
+                            listFlick.contentY = Math.max(0, Math.min(maxY, listFlick.contentY - pixels))
+                            event.accepted = true
+                        }
+                    }
 
                 Column {
                     id: listColumn

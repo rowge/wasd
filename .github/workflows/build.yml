@@ -131,6 +131,16 @@ jobs:
           just tag-images "$IMAGE_NAME" "$DEFAULT_TAG" "$alias_tags"
           echo "alias_tags=${alias_tags}" >> "$GITHUB_OUTPUT"
 
+      - name: Require the signing key
+        env:
+          COSIGN_PRIVATE_KEY: ${{ secrets.SIGNING_SECRET }}
+        run: |
+          # Installs only accept signed updates. Nothing is pushed unsigned.
+          if [ -z "${COSIGN_PRIVATE_KEY}" ]; then
+            echo "SIGNING_SECRET is not set. The image was not pushed." >&2
+            exit 1
+          fi
+
       - name: Login to GHCR
         run: echo "${{ secrets.GITHUB_TOKEN }}" | podman login ghcr.io -u "${{ github.actor }}" --password-stdin
 
@@ -160,8 +170,8 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "${COSIGN_PRIVATE_KEY}" ]; then
-            echo "SIGNING_SECRET is not set. The image was pushed unsigned."
-            exit 0
+            echo "SIGNING_SECRET is not set. The image was pushed unsigned." >&2
+            exit 1
           fi
           curl -fsSL -o "$RUNNER_TEMP/cosign" -L https://github.com/sigstore/cosign/releases/download/v3.1.2/cosign-linux-amd64
           echo "f7622ed3cf22e55e1ae6377c080979ff77a22da9981c11df222a2e444991e7cf  $RUNNER_TEMP/cosign" | sha256sum -c -
@@ -218,7 +228,7 @@ jobs:
             -v "$PWD/installer/build_iso.sh":/src/build_iso.sh:ro \
             --mount type=image,source=localhost/wasd-live:${VARIANT},dst=/rootfs \
             -v "$PWD/output":/output \
-            quay.io/fedora/fedora:latest \
+            quay.io/fedora/fedora:latest@sha256:880882b72a8a2cb0ea385a00e5082b19b3310777157c335e3817c31ac9ae76e3 \
             /src/build_iso.sh
           sudo -n /bin/chown "$(id -u):$(id -g)" output/WASD.iso
           ls -lh output/WASD.iso

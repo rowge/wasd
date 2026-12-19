@@ -13,6 +13,7 @@ connection. On Ethernet, --ethernet writes it. The request does not carry
 the address.
 """
 
+import hmac
 import json
 import os
 import re
@@ -804,12 +805,33 @@ def _reply(handler, code, text):
     handler.wfile.write(body)
 
 
+# Set from WASD_HELPER_TOKEN when --serve starts. WASD Install sends it in
+# X-WASD-Token. A web page cannot send that header without a CORS preflight,
+# which this server never answers.
+HELPER_TOKEN = ""
+
+
+def request_allowed(handler):
+    if handler.client_address[0] != "127.0.0.1":
+        return False
+    origin = (handler.headers.get("Origin") or "").strip().lower()
+    if origin.startswith(("http:", "https:")):
+        return False
+    port = handler.server.server_address[1]
+    if handler.headers.get("Host", "") != f"127.0.0.1:{port}":
+        return False
+    token = handler.headers.get("X-WASD-Token", "")
+    if not HELPER_TOKEN or not token:
+        return False
+    return hmac.compare_digest(token.encode("utf-8", "replace"), HELPER_TOKEN.encode("utf-8", "replace"))
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         return
 
     def _local(self):
-        if self.client_address[0] == "127.0.0.1":
+        if request_allowed(self):
             return True
         _reply(self, 403, "This request was refused.")
         return False
@@ -1217,7 +1239,45 @@ def self_check():
         if path.is_file() and b"another secret" in path.read_bytes():
             raise SystemExit(f"the rejected passphrase was written to {path}")
     shutil.rmtree(tmp)
+    _self_check_token()
     print("network self-check ok")
+
+
+def _self_check_token():
+    """The live helper refuses a request without the token, and accepts one with it."""
+    global HELPER_TOKEN
+    import threading
+    import urllib.error
+    import urllib.request
+
+    saved = HELPER_TOKEN
+    HELPER_TOKEN = "t" * 64
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    port = server.server_address[1]
+    try:
+        for headers in ({}, {"X-WASD-Token": "wrong"}, {"X-WASD-Token": HELPER_TOKEN, "Origin": "https://example.com"}):
+            try:
+                urllib.request.urlopen(
+                    urllib.request.Request(f"http://127.0.0.1:{port}/nothing", headers=headers), timeout=2
+                )
+            except urllib.error.HTTPError as exc:
+                if exc.code != 403:
+                    raise SystemExit(f"the live helper answered {exc.code} without the token")
+            else:
+                raise SystemExit("the live helper accepted a request without the token")
+        try:
+            urllib.request.urlopen(
+                urllib.request.Request(f"http://127.0.0.1:{port}/nothing", headers={"X-WASD-Token": HELPER_TOKEN}),
+                timeout=2,
+            )
+        except urllib.error.HTTPError as exc:
+            if exc.code != 404:
+                raise SystemExit(f"the live helper refused the token ({exc.code})")
+    finally:
+        server.shutdown()
+        server.server_close()
+        HELPER_TOKEN = saved
 
 
 def main():
@@ -1233,6 +1293,11 @@ def main():
     if "--serve" not in sys.argv:
         print("Nothing was changed.", file=sys.stderr)
         return 2
+    global HELPER_TOKEN
+    HELPER_TOKEN = os.environ.pop("WASD_HELPER_TOKEN", "")
+    if len(HELPER_TOKEN) < 32:
+        print("The network helper is not available.", file=sys.stderr)
+        return 1
     try:
         server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     except OSError:

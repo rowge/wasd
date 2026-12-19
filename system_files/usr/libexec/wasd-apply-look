@@ -321,6 +321,12 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [[ $rebuild_only -eq 1 ]]; then
+    # Only the transient wasd-loading-rebuild unit started below runs this.
+    # A desktop program cannot start initramfs rebuilds through polkit.
+    if [[ -n ${PKEXEC_UID:-} ]]; then
+        echo "The loading picture is not ready." >&2
+        exit 1
+    fi
     dest=/etc/wasd/loading-background.png
     if [[ ! $rebuild_digest =~ ^[0-9a-f]{64}$ || ! -f $dest ]]; then
         echo "The loading picture is not ready." >&2
@@ -330,6 +336,10 @@ if [[ $rebuild_only -eq 1 ]]; then
     if [[ $rebuild_digest != "$actual" ]]; then
         echo "The loading picture changed." >&2
         exit 1
+    fi
+    stamp=/etc/wasd/loading-rebuilt
+    if [[ -f $stamp && ! -L $stamp ]] && [[ $(tr -d '[:space:]' < "$stamp") == "$actual" ]]; then
+        exit 0
     fi
     if ! rebuild_loading; then
         exit 1
@@ -468,26 +478,13 @@ except safe.SafeWriteError:
     raise SystemExit("The picture choice was not saved.")
 PY
 
-tmp=$(mktemp)
-trap 'rm -f "$tmp"' EXIT
-defaults=/usr/lib/plasmalogin/defaults.conf
-if [[ -f $defaults ]]; then
-    cp "$defaults" "$tmp"
-else
-    printf '%s\n' '[Greeter]' 'WallpaperPlugin=org.kde.image' '' '[Greeter][Wallpaper][org.kde.image][General]' >"$tmp"
-fi
 url="file://${login_src}"
-if grep -q '^Image=' "$tmp"; then
-    sed -i "s|^Image=.*|Image=${url}|" "$tmp"
-else
-    printf 'Image=%s\n' "$url" >>"$tmp"
+# Merge the two greeter picture keys into /etc/plasmalogin.conf. Every other
+# setting in that file stays. A missing file starts from the shipped defaults.
+if [[ ! -e /etc/plasmalogin.conf && ! -L /etc/plasmalogin.conf && -f /usr/lib/plasmalogin/defaults.conf ]]; then
+    install -m 0644 /usr/lib/plasmalogin/defaults.conf /etc/plasmalogin.conf
 fi
-if grep -q '^PreviewImage=' "$tmp"; then
-    sed -i "s|^PreviewImage=.*|PreviewImage=${url}|" "$tmp"
-else
-    printf 'PreviewImage=%s\n' "$url" >>"$tmp"
-fi
-install -m 0644 "$tmp" /etc/plasmalogin.conf
+write_lock_image /etc/plasmalogin.conf "$url"
 write_lock_image /etc/xdg/kscreenlockerrc "$url"
 write_lock_image /etc/skel/.config/kscreenlockerrc "$url"
 lock_uid=${PKEXEC_UID:-}

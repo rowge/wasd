@@ -8,9 +8,11 @@ on the live USB, and nothing when the install choices are not there.
 """
 
 import datetime
+import hmac
 import json
 import os
 import re
+import secrets
 import shutil
 import signal
 import subprocess
@@ -1103,6 +1105,29 @@ def remove_autostart():
     return True
 
 
+# The window gets this through its environment, never the command line.
+# A web page cannot send the custom header without a CORS preflight, which
+# this server never answers.
+HELPER_TOKEN = ""
+
+
+def request_allowed(handler):
+    if handler.client_address[0] != "127.0.0.1":
+        return False
+    origin = (handler.headers.get("Origin") or "").strip().lower()
+    if origin.startswith(("http:", "https:")):
+        return False
+    port = handler.server.server_address[1]
+    if handler.headers.get("Host", "") != f"127.0.0.1:{port}":
+        return False
+    token = handler.headers.get("X-WASD-Token", "")
+    if not HELPER_TOKEN or not token:
+        return False
+    return hmac.compare_digest(
+        token.encode("utf-8", "replace"), HELPER_TOKEN.encode("utf-8", "replace")
+    )
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         return
@@ -1118,7 +1143,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         # The install holds the apps lock until Flatpak returns. This read stays
         # outside that lock so the window can follow the output while it runs.
-        if self.client_address[0] != "127.0.0.1":
+        if not request_allowed(self):
             self._reply(403, "This request was refused.")
             return
         if self.path.split("?", 1)[0] != "/output":
@@ -1127,7 +1152,7 @@ class Handler(BaseHTTPRequestHandler):
         self._reply(200, read_app_log())
 
     def do_POST(self):
-        if self.client_address[0] != "127.0.0.1":
+        if not request_allowed(self):
             self._reply(403, "This request was refused.")
             return
         length = int(self.headers.get("Content-Length", "0") or "0")
@@ -1284,6 +1309,9 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def serve():
+    global HELPER_TOKEN
+    if not HELPER_TOKEN:
+        HELPER_TOKEN = secrets.token_hex(32)
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -1478,6 +1506,21 @@ def self_check():
         raise SystemExit("finish ran before the password was set")
     server = serve()
     port = server.server_address[1]
+    import urllib.error
+    import urllib.request
+    for headers in ({}, {"X-WASD-Token": "wrong"}, {"X-WASD-Token": HELPER_TOKEN, "Origin": "https://example.com"}):
+        try:
+            urllib.request.urlopen(
+                urllib.request.Request(f"http://127.0.0.1:{port}/done", data=b"", headers=headers), timeout=2
+            )
+        except urllib.error.HTTPError as exc:
+            if exc.code != 403:
+                raise SystemExit(f"a request without the token got {exc.code}")
+        else:
+            raise SystemExit("a request without the token was accepted")
+    opener = urllib.request.build_opener()
+    opener.addheaders = [("X-WASD-Token", HELPER_TOKEN)]
+    urllib.request.install_opener(opener)
     import urllib.error
     import urllib.request
 
@@ -2166,6 +2209,7 @@ def main():
     ask_launchers = bool(choices["launchers"]) and not LAUNCHERS_MARKER.is_file()
     server = serve()
     port = server.server_address[1]
+    qml_env = dict(os.environ, WASD_HELPER_TOKEN=HELPER_TOKEN)
     qml = next(
         (
             found
@@ -2205,7 +2249,7 @@ def main():
     if not choices["password"]:
         ensure_wallet()
     try:
-        proc = subprocess.run(command)
+        proc = subprocess.run(command, env=qml_env)
     finally:
         release_awake()
         server.shutdown()

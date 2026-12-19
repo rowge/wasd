@@ -25,6 +25,7 @@ Window {
     property bool hold: false
     property bool preview: false
     property int helperPort: 0
+    property string helperToken: ""
     property int stepIndex: 0
     property string phase: "work"
     property string passwordDraft: ""
@@ -224,6 +225,11 @@ Window {
         const port = parseInt(argValue("--port") || "0", 10)
         helperPort = isNaN(port) ? 0 : port
         try {
+            if (typeof WasdHelperToken !== "undefined" && WasdHelperToken)
+                helperToken = WasdHelperToken
+        } catch (e) {
+        }
+        try {
             if (typeof WasdRepo !== "undefined" && WasdRepo)
                 shareRoot = WasdRepo
         } catch (e) {
@@ -316,6 +322,7 @@ Window {
         const xhr = new XMLHttpRequest()
         xhr.timeout = 30000
         xhr.open("POST", "http://127.0.0.1:" + helperPort + "/tcp")
+        xhr.setRequestHeader("X-WASD-Token", helperToken)
         xhr.onreadystatechange = function() {
             if (xhr.readyState !== XMLHttpRequest.DONE)
                 return
@@ -378,6 +385,7 @@ Window {
         settingPassword = true
         const xhr = new XMLHttpRequest()
         xhr.open("POST", "http://127.0.0.1:" + helperPort + "/password")
+        xhr.setRequestHeader("X-WASD-Token", helperToken)
         xhr.onreadystatechange = function() {
             if (xhr.readyState !== XMLHttpRequest.DONE)
                 return
@@ -410,6 +418,7 @@ Window {
         connectingWifi = true
         const xhr = new XMLHttpRequest()
         xhr.open("POST", "http://127.0.0.1:" + helperPort + "/wifi")
+        xhr.setRequestHeader("X-WASD-Token", helperToken)
         xhr.onreadystatechange = function() {
             if (xhr.readyState !== XMLHttpRequest.DONE)
                 return
@@ -448,6 +457,7 @@ Window {
         connectingWifi = true
         const xhr = new XMLHttpRequest()
         xhr.open("POST", "http://127.0.0.1:" + helperPort + "/wifi/skip")
+        xhr.setRequestHeader("X-WASD-Token", helperToken)
         xhr.onreadystatechange = function() {
             if (xhr.readyState !== XMLHttpRequest.DONE)
                 return
@@ -468,6 +478,7 @@ Window {
         const xhr = new XMLHttpRequest()
         xhr.timeout = path === "/apps/install" || path === "/apps/retry" || path === "/agents/install" || path === "/agents/retry" || path === "/launchers/install" || path === "/launchers/retry" || path === "/look/apply" ? 0 : 30000
         xhr.open("POST", "http://127.0.0.1:" + helperPort + path)
+        xhr.setRequestHeader("X-WASD-Token", helperToken)
         xhr.onreadystatechange = function() {
             if (xhr.readyState !== XMLHttpRequest.DONE)
                 return
@@ -1058,6 +1069,7 @@ Window {
         }
         const xhr = new XMLHttpRequest()
         xhr.open("POST", "http://127.0.0.1:" + helperPort + "/done")
+        xhr.setRequestHeader("X-WASD-Token", helperToken)
         xhr.onreadystatechange = function() {
             if (xhr.readyState !== XMLHttpRequest.DONE)
                 return
@@ -1072,6 +1084,7 @@ Window {
             return
         const xhr = new XMLHttpRequest()
         xhr.open("GET", "http://127.0.0.1:" + helperPort + "/output")
+        xhr.setRequestHeader("X-WASD-Token", helperToken)
         xhr.onreadystatechange = function() {
             if (xhr.readyState !== XMLHttpRequest.DONE)
                 return

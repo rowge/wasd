@@ -75,17 +75,17 @@ NAMES = {
     "com.bitwarden.desktop": "Bitwarden",
     "dev.lizardbyte.app.Sunshine": "Sunshine",
     "me.amankhanna.opendeck": "OpenDeck",
-    "io.itch.itch": "itch.io",
-    "com.play0ad.zeroad": "0 A.D.",
-    "org.openttd.OpenTTD": "OpenTTD",
-    "net.supertuxkart.SuperTuxKart": "SuperTuxKart",
-    "org.luanti.luanti": "Luanti",
-    "org.wesnoth.Wesnoth": "Battle for Wesnoth",
-    "org.freeciv.sdl2": "Freeciv",
-    "org.libretro.RetroArch": "RetroArch",
-    "org.DolphinEmu.dolphin-emu": "Dolphin",
-    "net.pcsx2.PCSX2": "PCSX2",
-    "net.rpcs3.RPCS3": "RPCS3",
+    "io.itch.itch": "itch.io (DRM-free indie games)",
+    "com.play0ad.zeroad": "0 A.D. (RTS)",
+    "org.openttd.OpenTTD": "OpenTTD (transport sim)",
+    "net.supertuxkart.SuperTuxKart": "SuperTuxKart (kart racing)",
+    "org.luanti.luanti": "Luanti (voxel sandbox)",
+    "org.wesnoth.Wesnoth": "Battle for Wesnoth (strategy)",
+    "org.freeciv.sdl2": "Freeciv (4X strategy)",
+    "org.libretro.RetroArch": "RetroArch (multi-console)",
+    "org.DolphinEmu.dolphin-emu": "Dolphin (GameCube / Wii)",
+    "net.pcsx2.PCSX2": "PCSX2 (PS2)",
+    "net.rpcs3.RPCS3": "RPCS3 (PS3)",
     "com.obsproject.Studio.Plugin.OBSVkCapture": "OBS VkCapture",
     "com.obsproject.Studio.Plugin.Gstreamer": "OBS GStreamer",
     "com.obsproject.Studio.Plugin.GStreamerVaapi": "OBS VA-API",
@@ -900,6 +900,10 @@ def _read_passphrase():
 def connect_main():
     if not _require():
         return 1
+    if _marker_set(apps_marker()):
+        # The apps step is over. Network settings belong to NetworkManager now.
+        print("Those apps were already chosen.", file=sys.stderr)
+        return 1
     try:
         pick = _read_pick_file()
     except ValueError as exc:
@@ -926,6 +930,9 @@ def connect_main():
 
 def address_main():
     if not _require():
+        return 1
+    if _marker_set(apps_marker()):
+        print("Those apps were already chosen.", file=sys.stderr)
         return 1
     try:
         pick = _read_pick_file()
@@ -955,19 +962,19 @@ def self_check():
     if not valid_id("com.discordapp.Discord"):
         raise SystemExit("a flatpak id was refused")
     real_games = [
-        ("itch.io", "io.itch.itch"),
-        ("0 A.D.", "com.play0ad.zeroad"),
-        ("OpenTTD", "org.openttd.OpenTTD"),
-        ("SuperTuxKart", "net.supertuxkart.SuperTuxKart"),
-        ("Luanti", "org.luanti.luanti"),
-        ("Battle for Wesnoth", "org.wesnoth.Wesnoth"),
-        ("Freeciv", "org.freeciv.sdl2"),
+        ("itch.io (DRM-free indie games)", "io.itch.itch"),
+        ("0 A.D. (RTS)", "com.play0ad.zeroad"),
+        ("OpenTTD (transport sim)", "org.openttd.OpenTTD"),
+        ("SuperTuxKart (kart racing)", "net.supertuxkart.SuperTuxKart"),
+        ("Luanti (voxel sandbox)", "org.luanti.luanti"),
+        ("Battle for Wesnoth (strategy)", "org.wesnoth.Wesnoth"),
+        ("Freeciv (4X strategy)", "org.freeciv.sdl2"),
     ]
     emulators = [
-        ("RetroArch", "org.libretro.RetroArch"),
-        ("Dolphin", "org.DolphinEmu.dolphin-emu"),
-        ("PCSX2", "net.pcsx2.PCSX2"),
-        ("RPCS3", "net.rpcs3.RPCS3"),
+        ("RetroArch (multi-console)", "org.libretro.RetroArch"),
+        ("Dolphin (GameCube / Wii)", "org.DolphinEmu.dolphin-emu"),
+        ("PCSX2 (PS2)", "net.pcsx2.PCSX2"),
+        ("RPCS3 (PS3)", "net.rpcs3.RPCS3"),
     ]
     for label, app_id in real_games + emulators:
         if not valid_id(app_id) or app_label(app_id) != label:
