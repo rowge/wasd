@@ -191,14 +191,18 @@ copy_wasd_images /ctx/wasd-loading-screens /usr/share/wasd/loading wasd-loading-
 copy_wasd_images /ctx/wasd-login-screens /usr/share/wasd/login wasd-login-screens
 copy_wasd_images /ctx/wasd-icons /usr/share/wasd/icons wasd-icons
 install -d /usr/share/wasd/look
-for qml in Look.qml LookPage.qml PageFooter.qml ApplyHost.qml Lister.qml AvatarProbe.qml ChosenProbe.qml; do
+for qml in Look.qml LookPage.qml PageFooter.qml ApplyHost.qml Lister.qml AvatarProbe.qml ChosenProbe.qml WasdWheel.qml WasdScrollBar.qml; do
     install -m 0644 "/ctx/wasd-install/${qml}" "/usr/share/wasd/look/${qml}"
 done
-chmod 0755 /usr/bin/wasd-look /usr/bin/wasd-launchers /usr/bin/wasd-updater /usr/libexec/wasd-apply-look
+install -d /usr/share/wasd/settings
+for qml in Settings.qml LookPage.qml DisplaysPage.qml LaunchersPage.qml PageFooter.qml ApplyHost.qml Lister.qml AvatarProbe.qml ChosenProbe.qml WasdWheel.qml WasdScrollBar.qml; do
+    install -m 0644 "/ctx/wasd-install/${qml}" "/usr/share/wasd/settings/${qml}"
+done
+chmod 0755 /usr/bin/wasd-settings /usr/bin/wasd-look /usr/bin/wasd-launchers /usr/bin/wasd-updater /usr/libexec/wasd-apply-look
 # Keep every other lock setting. Only the picture is set, to the login picture.
 /usr/libexec/wasd-apply-look --sync-lock throne.jpg
 install -d /usr/share/wasd/install
-for qml in Main.qml DiskPage.qml UserPage.qml LookPage.qml AppsPage.qml SystemPage.qml PageFooter.qml Complete.qml LiveHost.qml InstallStatus.qml SavedPage.qml; do
+for qml in Main.qml DiskPage.qml UserPage.qml LookPage.qml AppsPage.qml SystemPage.qml DisplaysPage.qml PageFooter.qml Complete.qml LiveHost.qml InstallStatus.qml SavedPage.qml WasdWheel.qml WasdScrollBar.qml; do
     install -m 0644 "/ctx/wasd-install/${qml}" "/usr/share/wasd/install/${qml}"
 done
 install -m 0644 /ctx/wasd-install/disks.py /usr/libexec/disks.py
@@ -233,7 +237,14 @@ install -m 0755 /ctx/wasd-install/agents.py /usr/libexec/wasd-install-agents
 install -m 0755 /ctx/wasd-install/launchers.py /usr/libexec/launchers.py
 install -m 0755 /ctx/wasd-install/launchers.py /usr/libexec/wasd-install-launchers
 install -d /usr/share/wasd/launchers
-install -m 0644 /ctx/wasd-install/Launchers.qml /usr/share/wasd/launchers/Launchers.qml
+for qml in Launchers.qml WasdWheel.qml WasdScrollBar.qml; do
+    install -m 0644 "/ctx/wasd-install/${qml}" "/usr/share/wasd/launchers/${qml}"
+done
+install -m 0755 /ctx/wasd-install/displayguard.py /usr/libexec/wasd-display-guard
+install -m 0644 /ctx/wasd-install/displayguard.py /usr/libexec/displayguard.py
+/usr/libexec/wasd-display-guard --self-check
+install -m 0755 /ctx/wasd-install/settings.py /usr/libexec/wasd-settings
+/usr/libexec/wasd-settings --self-check
 install -m 0755 /ctx/wasd-install/wasd-webapp /usr/libexec/wasd-webapp
 install -m 0755 /ctx/wasd-install/windowsboot.py /usr/libexec/windowsboot.py
 install -m 0755 /ctx/wasd-install/windowsboot.py /usr/libexec/wasd-windows-boot
@@ -676,6 +687,18 @@ test -s /usr/share/applications/wasd-look.desktop
 test -s /usr/share/wasd/launchers/Launchers.qml
 test -x /usr/bin/wasd-launchers
 test -s /usr/share/applications/wasd-launchers.desktop
+test -s /usr/share/wasd/settings/Settings.qml
+test -s /usr/share/wasd/settings/DisplaysPage.qml
+test -s /usr/share/wasd/settings/LaunchersPage.qml
+test -s /usr/share/wasd/settings/WasdWheel.qml
+test -s /usr/share/wasd/settings/WasdScrollBar.qml
+test -s /usr/share/wasd/install/DisplaysPage.qml
+test -x /usr/bin/wasd-settings
+test -x /usr/libexec/wasd-settings
+test -x /usr/libexec/wasd-display-guard
+test -s /usr/share/applications/wasd-settings.desktop
+test -s /usr/lib/systemd/user/wasd-display-guard.service
+test -L /usr/lib/systemd/user/graphical-session.target.wants/wasd-display-guard.service
 test -s /usr/share/applications/wasd-starship.desktop
 grep -q 'https://starshipthegame.spacex.com/' /usr/share/applications/wasd-starship.desktop
 grep -q '^Categories=Game;X-WASD-BrowserGames;$' /usr/share/applications/wasd-starship.desktop
@@ -1261,10 +1284,12 @@ APPS_DIRS = (
     "/usr/share/wasd/install",
     "/usr/share/wasd/look",
     "/usr/share/wasd/launchers",
+    "/usr/share/wasd/settings",
 )
 # WASD Install, WASD Look, and WASD Launchers, plus the helpers they ship.
 APPS_FILES = (
     "/usr/bin/wasd-install",
+    "/usr/bin/wasd-settings",
     "/usr/bin/wasd-look",
     "/usr/bin/wasd-launchers",
     "/usr/bin/wasd-qml",
@@ -1293,7 +1318,11 @@ APPS_FILES = (
     "/usr/libexec/wasd-install-agents",
     "/usr/libexec/launchers.py",
     "/usr/libexec/wasd-install-launchers",
+    "/usr/libexec/wasd-settings",
+    "/usr/libexec/wasd-display-guard",
+    "/usr/libexec/displayguard.py",
     "/usr/libexec/wasd-noroot.so",
+    "/usr/share/applications/wasd-settings.desktop",
     "/usr/share/applications/wasd-look.desktop",
     "/usr/share/applications/wasd-launchers.desktop",
     "/usr/share/polkit-1/actions/org.wasd.agents.policy",
@@ -1357,6 +1386,9 @@ CLEAR_FILES = (
     "/usr/libexec/wasd-grok-theme",
     "/usr/lib/systemd/user/wasd-grok-theme.service",
     "/usr/lib/systemd/user/graphical-session.target.wants/wasd-grok-theme.service",
+    # Display lock & wake watcher user service. The wants entry is a symlink.
+    "/usr/lib/systemd/user/wasd-display-guard.service",
+    "/usr/lib/systemd/user/graphical-session.target.wants/wasd-display-guard.service",
     "/usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/zz-wasd-menu.js",
     "/usr/share/applications/wasd-starship.desktop",
     "/usr/share/applications/wasd-kitten-cannon.desktop",
@@ -1387,6 +1419,7 @@ OWNED_GLOBS = (
     "/usr/libexec/lookapply.py",
     "/usr/libexec/agents.py",
     "/usr/libexec/launchers.py",
+    "/usr/libexec/displayguard.py",
     "/usr/libexec/windowsboot.py",
     "/usr/libexec/boottitle.py",
     "/usr/share/applications/wasd-*",

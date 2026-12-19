@@ -44,6 +44,8 @@ Window {
     property bool restartGate: false
     readonly property string continueLine: "Click Restart to continue."
     property string encodedChoices: ""
+    property int displayPort: 0
+    property var displayState: null
     property string lookOpen: ""
     property string loadingChoice: "stained-glass.jpg"
     property string loginChoice: "throne.jpg"
@@ -252,7 +254,23 @@ Window {
         return fallback
     }
 
+    function argValue(flag) {
+        const args = Qt.application.arguments
+        for (let i = 0; i < args.length - 1; i++) {
+            if (args[i] === flag)
+                return args[i + 1]
+        }
+        return ""
+    }
+
+    function updateDisplayState(state) {
+        displayState = state
+    }
+
     function boot() {
+        const dp = parseInt(argValue("--display-port"), 10)
+        if (!isNaN(dp) && dp > 0)
+            displayPort = dp
         try {
             if (typeof WasdRepo !== "undefined" && WasdRepo)
                 shareRoot = WasdRepo
@@ -2019,6 +2037,35 @@ Window {
         const savedTcp = tcpChoice()
         if (savedTcp)
             payload.tcp = savedTcp
+        if (displayState && typeof displayState === "object") {
+            const cleanedMons = []
+            const srcMons = Array.isArray(displayState.monitors) ? displayState.monitors : []
+            for (let m = 0; m < srcMons.length; m++) {
+                const item = srcMons[m]
+                if (!item || !item.hardware_id || !item.connector)
+                    continue
+                cleanedMons.push({
+                    hardware_id: String(item.hardware_id),
+                    connector: String(item.connector),
+                    label: String(item.label || item.connector),
+                    enabled: item.enabled !== false,
+                    primary: !!item.primary,
+                    width: Math.round(Number(item.width || 0)),
+                    height: Math.round(Number(item.height || 0)),
+                    refresh_hz: Math.round(Number(item.refresh_hz || 60) * 100) / 100,
+                    x: Math.round(Number(item.x || 0)),
+                    y: Math.round(Number(item.y || 0)),
+                    rotation: Math.round(Number(item.rotation || 1)),
+                    scale: Number(item.scale || 1)
+                })
+            }
+            payload.displays = {
+                lock_refresh: !!displayState.lock_refresh,
+                lock_layout: !!displayState.lock_layout,
+                basic_graphics: !!displayState.basic_graphics,
+                monitors: cleanedMons
+            }
+        }
         return JSON.stringify(payload, null, 2)
     }
 
@@ -2228,7 +2275,7 @@ Window {
                 spacing: 6
 
                 Repeater {
-                    model: ["User", "Look", "Apps", "System", "Disk"]
+                    model: ["User", "Look", "Apps", "System", "Displays", "Disk"]
                     delegate: Rectangle {
                         id: step
                         required property string modelData
@@ -2278,7 +2325,7 @@ Window {
 
             Loader {
                 anchors.fill: parent
-                sourceComponent: win.installStage !== "" ? statusComp : win.savedOffer ? savedComp : win.page === 0 ? userComp : win.page === 1 ? lookComp : win.page === 2 ? appsComp : win.page === 3 ? systemComp : diskComp
+                sourceComponent: win.installStage !== "" ? statusComp : win.savedOffer ? savedComp : win.page === 0 ? userComp : win.page === 1 ? lookComp : win.page === 2 ? appsComp : win.page === 3 ? systemComp : win.page === 4 ? displaysComp : diskComp
             }
         }
     }
@@ -2566,6 +2613,11 @@ Window {
     Component {
         id: systemComp
         SystemPage { host: win }
+    }
+
+    Component {
+        id: displaysComp
+        DisplaysPage { host: win }
     }
 
     Loader {

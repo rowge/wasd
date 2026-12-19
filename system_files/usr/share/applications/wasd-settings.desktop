@@ -1,0 +1,22 @@
+[Desktop Entry]
+Name=WASD Settings
+Comment=Change look, displays, and game launchers
+Exec=wasd-settings
+Icon=wasd-logo
+Terminal=false
+Type=Application
+Categories=Settings;DesktopSettings;
+Keywords=wasd;settings;look;wallpaper;login;loading;theme;display;displays;monitor;monitors;refresh;hz;layout;launchers;games;battlenet;epic;gog;ubisoft;rockstar;minecraft;
+Actions=Look;Displays;Launchers;
+
+[Desktop Action Look]
+Name=Look
+Exec=wasd-settings --page look
+
+[Desktop Action Displays]
+Name=Displays
+Exec=wasd-settings --page displays
+
+[Desktop Action Launchers]
+Name=Launchers
+Exec=wasd-settings --page launchers

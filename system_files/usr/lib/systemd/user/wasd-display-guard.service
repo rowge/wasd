@@ -1,0 +1,13 @@
+[Unit]
+Description=WASD Display Guard (keep refresh rates and monitor layout after wake)
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/libexec/wasd-display-guard --watch
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=graphical-session.target

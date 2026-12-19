@@ -6,3 +6,5 @@ Icon=wasd-logo
 Terminal=false
 Type=Application
 Categories=Game;
+Keywords=launchers;battlenet;epic;gog;ubisoft;rockstar;minecraft;
+NoDisplay=true

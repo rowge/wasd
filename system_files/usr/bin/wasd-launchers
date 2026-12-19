@@ -1,9 +1,9 @@
 #!/bin/bash
-# Open WASD Launchers. The window is Qt 6 QML.
+# Open WASD Settings directly to Launchers, or run launcher CLI actions.
 
 set -euo pipefail
 
 if [[ $# -eq 0 || ${1:-} == --preview ]]; then
-    exec python3 /usr/libexec/launchers.py --window "$@"
+    exec /usr/bin/wasd-settings --page launchers "$@"
 fi
 exec python3 /usr/libexec/launchers.py "$@"

@@ -5895,18 +5895,20 @@ def self_check():
     if "launcherScroll" not in launch:
         raise SystemExit("WASD Launchers has no scrollbar")
     flick_start = launch.index("                Flickable {\n                    id: listFlick\n")
-    flick_block = launch[flick_start:launch.index('objectName: "launcherScroll"', flick_start)]
-    wheel_start = flick_block.find("WheelHandler {")
-    if wheel_start < 0:
-        raise SystemExit("WASD Launchers scrolls at Qt's default wheel speed")
-    wheel_block = flick_block[wheel_start:]
-    if "event.pixelDelta.y * 1.5" not in wheel_block or "event.angleDelta.y / 120 * 72 * 1.5" not in wheel_block:
-        raise SystemExit("WASD Launchers wheel scrolling is not 1.5 times Qt's default step")
-    if "Math.max(0, Math.min(maxY, listFlick.contentY - pixels))" not in wheel_block or \
-            "Math.max(0, listFlick.contentHeight - listFlick.height)" not in wheel_block:
-        raise SystemExit("WASD Launchers wheel scrolling is not kept inside the list")
-    if "event.accepted = true" not in wheel_block:
-        raise SystemExit("WASD Launchers would scroll twice for one wheel turn")
+    flick_block = launch[flick_start:launch.index('thumbObjectName: "launcherScroll"', flick_start)]
+    if "WasdWheel { flickable: listFlick }" not in flick_block:
+        raise SystemExit("WASD Launchers does not use shared fast WasdWheel")
+    if "WasdScrollBar {" not in launch:
+        raise SystemExit("WASD Launchers does not use shared thicker WasdScrollBar")
+    qml_dir = Path(__file__).resolve().parent
+    if not (qml_dir / "WasdWheel.qml").is_file():
+        qml_dir = _qml().parent
+    wheel_qml = (qml_dir / "WasdWheel.qml").read_text()
+    if "pixelsPerNotch: 140" not in wheel_qml or "target: null" not in wheel_qml or "event.accepted = true" not in wheel_qml:
+        raise SystemExit("WasdWheel.qml is missing fast mouse-wheel scrolling")
+    bar_qml = (qml_dir / "WasdScrollBar.qml").read_text()
+    if "width: 12" not in bar_qml:
+        raise SystemExit("WasdScrollBar.qml is not 12 px wide")
     if CATALOG["Minecraft Java"].setup_url != "https://launcher.mojang.com/download/Minecraft.exe":
         raise SystemExit("Minecraft is not the official launcher")
     if CATALOG["Minecraft Java"].user_link != ("AppData", "Roaming", ".minecraft"):

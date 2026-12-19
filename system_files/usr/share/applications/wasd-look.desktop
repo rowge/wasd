@@ -6,3 +6,5 @@ Icon=wasd-logo
 Terminal=false
 Type=Application
 Categories=Settings;DesktopSettings;
+Keywords=look;wallpaper;login;loading;theme;
+NoDisplay=true

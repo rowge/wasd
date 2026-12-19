@@ -52,6 +52,8 @@ Item {
         flickableDirection: Flickable.VerticalFlick
         interactive: contentHeight > height
 
+        WasdWheel { flickable: scroller }
+
         Column {
             id: column
             width: scroller.width
@@ -709,6 +711,15 @@ Item {
                 }
             }
         }
+    }
+
+    WasdScrollBar {
+        flickable: scroller
+        thumbColor: host.brass
+        anchors.top: scroller.top
+        anchors.bottom: scroller.bottom
+        anchors.right: parent.right
+        anchors.rightMargin: 12
     }
 
     PageFooter {
