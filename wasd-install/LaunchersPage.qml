@@ -264,7 +264,9 @@ Item {
 
     Component.onCompleted: boot()
 
-    Rectangle {
+    // Transparent: the Settings window paints the dark background, as on Look and Displays.
+    // A Rectangle with no color would paint Qt's default white behind the light text.
+    Item {
         anchors.fill: parent
 
         Column {

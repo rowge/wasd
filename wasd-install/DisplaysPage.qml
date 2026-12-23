@@ -824,10 +824,11 @@ Item {
                                 font.pixelSize: 12
                             }
 
-                            MouseArea {
-                                anchors.fill: parent
+                            // A TapHandler, not a MouseArea: anchors.fill on a direct
+                            // child makes the Column stop laying out, which hid this label.
+                            TapHandler {
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: {
+                                onTapped: {
                                     page.lockRefresh = !page.lockRefresh
                                     page.syncHost()
                                 }
@@ -888,10 +889,11 @@ Item {
                                 width: parent.width
                             }
 
-                            MouseArea {
-                                anchors.fill: parent
+                            // A TapHandler, not a MouseArea: anchors.fill on a direct
+                            // child makes the Column stop laying out, which hid this label.
+                            TapHandler {
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: {
+                                onTapped: {
                                     page.lockLayout = !page.lockLayout
                                     page.syncHost()
                                 }
