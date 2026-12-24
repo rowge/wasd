@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/bin/bash
 # A Wine launcher opens a few dozen X clients for one window. The default
 # cap is 256, so several launchers fill it and the next window never appears.
 # 2048 is the highest Xwayland accepts. It can only be chosen at startup.

@@ -38,8 +38,10 @@ if [ -z "$booted" ] || [ "$booted" = "null" ]; then
     esac
 fi
 export MOTD_IMAGE_NAME="$booted"
-export MOTD_IMAGE_BRANCH="$(jq -rc '."image-branch"' "${MOTD_IMAGE_INFO_FILE:-/usr/share/ublue-os/image-info.json}" 2>/dev/null || true)"
-export MOTD_IMAGE_TAG="$(jq -rc '."image-tag"' "${MOTD_IMAGE_INFO_FILE:-/usr/share/ublue-os/image-info.json}" 2>/dev/null || true)"
+MOTD_IMAGE_BRANCH="$(jq -rc '."image-branch"' "${MOTD_IMAGE_INFO_FILE:-/usr/share/ublue-os/image-info.json}" 2>/dev/null || true)"
+MOTD_IMAGE_TAG="$(jq -rc '."image-tag"' "${MOTD_IMAGE_INFO_FILE:-/usr/share/ublue-os/image-info.json}" 2>/dev/null || true)"
+export MOTD_IMAGE_BRANCH
+export MOTD_IMAGE_TAG
 case "${LC_MESSAGES:-${LANG:-C}}" in
   sv*)
     export MOTD_TEMPLATE_FILE="${MOTD_TEMPLATE_FILE:-/usr/share/ublue-os/motd/template.sv.md}"

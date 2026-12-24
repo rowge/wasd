@@ -226,7 +226,7 @@ jobs:
             --security-opt label=disable \
             -e "SQUASHFS_COMPRESSION_LEVEL=${level}" \
             -v "$PWD/installer/build_iso.sh":/src/build_iso.sh:ro \
-            --mount type=image,source=localhost/wasd-live:${VARIANT},dst=/rootfs \
+            --mount "type=image,source=localhost/wasd-live:${VARIANT},dst=/rootfs" \
             -v "$PWD/output":/output \
             quay.io/fedora/fedora:latest@sha256:880882b72a8a2cb0ea385a00e5082b19b3310777157c335e3817c31ac9ae76e3 \
             /src/build_iso.sh

@@ -1,8 +1,8 @@
 # For Ben
 
-These are the steps for the two jobs you do by hand: add pictures and ship them, and point WASD at a newer Bazzite. The repo on this machine is `/home/rowge/grok/wasd`. GitHub is https://github.com/rowge/wasd. The branch is `main`.
+These are the steps for the two jobs you do by hand: add pictures and ship them, and point WASD at a newer Bazzite. The repo on this machine is `/home/rowge/grok/wasd`. GitHub is https://github.com/rowge/wasd. This OS tree is on `hardcore`. `main` holds the website.
 
-A push that starts a build runs on Hammerite. AMD/Intel is built first. That is the laptop image, and its ISO name has no extra word in it. NVIDIA starts after the AMD job finishes. That is the image for Elemental, and its ISO name contains `nvidia`.
+A push that starts a build runs on Hammerite. AMD/Intel is built first. That is the laptop image. A hardcore AMD ISO name contains `hardcore`. NVIDIA starts after the AMD job finishes. That is the image for Elemental, and its ISO name contains `nvidia`.
 
 One build runs at a time. A second push waits in line behind the one already running.
 
@@ -60,11 +60,10 @@ git status
 ```bash
 git add wasd-wallpapers/my-picture.jpg
 git commit -m "Add the my-picture wallpaper."
-git push origin main
-git push origin HEAD:hardcore
+git push origin hardcore
 ```
 
-The hardcore push is the one that starts the build. Pushing `main` alone does not. That build publishes the hardcore download. The default download and `WASD-latest.iso` change only when the normal branch is pushed, and that waits until it is asked for by name.
+Push from the `hardcore` branch. `git push origin HEAD:hardcore` from a `main` checkout can overwrite `hardcore` with `main`'s older OS tree. The hardcore push is the one that starts the build when the folder is on the build list. Pushing `main` alone does not. That build publishes the hardcore download. The default download changes only when the normal branch is pushed, and that waits until it is asked for by name.
 
 Add a whole folder the same way, for example `git add wasd-loading-screens`. Commit only the pictures you mean to ship. Do not commit an ISO. ISO files are already ignored.
 
@@ -84,11 +83,11 @@ Add a whole folder the same way, for example `git add wasd-loading-screens`. Com
 6. The AMD file shows up on the NAS about an hour after the run starts, in the share `main/wasd` (`smb://angelwatch.local/main/wasd`). The name uses the UTC date, so an evening push in California is often the next calendar day:
 
 ```text
-WASD-YYYYMMDD-SHORTSHA.iso
-WASD-latest.iso
+WASD-hardcore-YYYYMMDD-SHORTSHA.iso
+WASD-hardcore.iso
 ```
 
-`WASD-latest.iso` is a link to that file. The short commit is the last part of the file name, so the disc in the folder is the one the link names. A `.sha256` file sits next to it. NVIDIA is the same pattern with `WASD-nvidia-` in the name, and it starts after AMD finishes, about another hour. The success email arrives after NVIDIA finishes. A failure email arrives when the failing job stops. The AMD file can already be on the NAS before that final email.
+`WASD-hardcore.iso` is a link to that file. The short commit is the last part of the file name, so the disc in the folder is the one the link names. A `.sha256` file sits next to it. NVIDIA is the same pattern with `WASD-nvidia-hardcore-` in the name, and it starts after AMD finishes, about another hour. The success email arrives after NVIDIA finishes. A failure email arrives when the failing job stops. The AMD file can already be on the NAS before that final email.
 
 Older discs move to `archive/` in that same share. The share keeps one copy of the five newest ISOs, AMD and NVIDIA together. The current disc stays in the main folder next to its latest link. The other keepers are in `archive/`, and anything older is removed.
 
@@ -126,7 +125,7 @@ Login screen:
 - `wasd-install/Lister.qml` and `wasd-install/LiveHost.qml`, the login name inside `prefer`
 - `wasd-install/run.py`, the `throne.jpg` check
 
-Then commit and push. A commit that includes `system_files/` starts the build. A commit that only changes `wasd-install/` does not. In that case use **Run workflow**, the same clicks as in the previous section.
+Then commit and push from the `hardcore` branch. A commit that includes `system_files/` or `wasd-install/` starts the build. Loading screens and login screens still need **Run workflow**, the same clicks as in the previous section.
 
 The current defaults are the stained-glass W for the loading splash, `wasd-wallpapers/stained-glass.jpg` for the desktop, and `wasd-login-screens/throne.jpg` for login. `camp.png` stays a login choice.
 
@@ -187,15 +186,14 @@ cd /home/rowge/grok/wasd
 git diff images.env
 git add images.env
 git commit -m "Point both images at the current Bazzite stable."
-git push origin main
-git push origin HEAD:hardcore
+git push origin hardcore
 ```
 
-The hardcore push is the build. It publishes the hardcore download. Pushing `main` alone does not start it, and it does not move the default download.
+Push from the `hardcore` branch. Do not run `git push origin HEAD:hardcore` from a `main` checkout. The hardcore push is the build. It publishes the hardcore download. Pushing `main` alone does not start it, and it does not move the default download.
 
 If a build is already running, this one waits. Cancel the older run first when you do not want to wait for it. The cancel steps are in the next section.
 
-Then open https://github.com/rowge/wasd/actions and confirm the new run is for this commit. The AMD ISO name will be `WASD-` plus the UTC date plus the new short commit id.
+Then open https://github.com/rowge/wasd/actions and confirm the new run is for this commit. The AMD ISO name will be `WASD-hardcore-` plus the UTC date plus the new short commit id.
 
 ## See a run, and cancel a bad one
 
@@ -217,6 +215,7 @@ If NVIDIA fails in a few seconds with `403` while pulling `bazzite-nvidia-open`,
 
 - The smaller ISO, the install that erases the selected disk, the theme pack, the Look step, and the agents are in this tree. `docs/next-build.md` is the list. Dropping a picture does not go on that list.
 - This file lives in `docs/`. A commit that only changes `docs/` does not start a build.
-- Changes to the installer program in `wasd-install/` also do not start a build. Push them, then use **Run workflow**.
+- Changes to the installer program in `wasd-install/` start a build, because that folder is on the workflow `paths:` list. Push them from the `hardcore` branch.
 - `docs/artwork.md` is the inventory of pictures. `docs/sketch.md` describes what the image contains.
 - The public download page is https://wasd.run. The default buttons are `downloads.wasd.run/WASD.iso` and `WASD-nvidia.iso`, replaced when a normal job publishes. The hardcore links under them are `WASD-hardcore.iso` and `WASD-nvidia-hardcore.iso`.
+- Site publish on `main` still uses Cloudflare Wrangler in that branch's notes. Migration of the public site to Backblaze B2 and Bunny CDN is in progress.
