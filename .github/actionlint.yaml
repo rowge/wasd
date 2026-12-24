@@ -1,0 +1,4 @@
+# hammerite is the self-hosted builder label used by build.yml.
+self-hosted-runner:
+  labels:
+    - hammerite

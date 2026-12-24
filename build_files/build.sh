@@ -295,8 +295,9 @@ rpm -q curl >/dev/null 2>&1 && had_curl=1
 dnf5 -y install --setopt=install_weak_deps=False \
     qt6-qtdeclarative-devel qt6-qtbase-devel gcc-c++ pkgconf \
     gpgmepp-devel kf6-kwallet-devel openssl-devel curl
+mapfile -t wasd_qml_flags < <(pkg-config --cflags --libs Qt6Core Qt6Gui Qt6Qml Qt6Quick)
 g++ -O2 -std=c++17 -o /usr/bin/wasd-qml /ctx/wasd-qml.cpp \
-    $(pkg-config --cflags --libs Qt6Core Qt6Gui Qt6Qml Qt6Quick)
+    "${wasd_qml_flags[@]}"
 # umu refuses to start as root. Minecraft's games folder is mounted in a
 # user namespace whose root is the signed-in account, and this library
 # reports that account's id so umu will start.
@@ -326,11 +327,13 @@ EOF
 # The backend headers include qwindowdefs.h from Qt6Gui.
 # The devel package has no unversioned libKF6WalletBackend.so. The runtime
 # ships the soname, so the link names that file.
+mapfile -t wasd_wallet_cflags < <(pkg-config --cflags Qt6Core Qt6DBus Qt6Gui gpgmepp)
+mapfile -t wasd_wallet_libs < <(pkg-config --libs Qt6Core Qt6DBus gpgmepp)
 g++ -O2 -std=c++17 -DHAVE_GPGMEPP -o /usr/libexec/wasd-wallet-file /ctx/wasd-wallet.cpp \
     -I"${kwallet_hdr}" \
     -I/usr/include/KF6/KWallet \
-    $(pkg-config --cflags Qt6Core Qt6DBus Qt6Gui gpgmepp) \
-    $(pkg-config --libs Qt6Core Qt6DBus gpgmepp) \
+    "${wasd_wallet_cflags[@]}" \
+    "${wasd_wallet_libs[@]}" \
     -l:libKF6WalletBackend.so.6 -lcrypto
 rm -rf "${kwallet_hdr}"
 wallet_home=$(mktemp -d)
@@ -505,6 +508,8 @@ for motd in /usr/share/ublue-os/motd/template.md /usr/share/ublue-os/motd/templa
     grep -q 'https://issues.bazzite.gg/' "$motd"
 done
 grep -q 'container-image-reference' /usr/share/ublue-os/motd/env.sh
+# The pattern is a literal banner string, not a shell expansion.
+# shellcheck disable=SC2016
 if grep -q 'MOTD_IMAGE_NAME}:${MOTD_IMAGE_BRANCH}' \
     /usr/share/ublue-os/motd/template.md /usr/share/ublue-os/motd/template.sv.md; then
     echo "the login banner still appends a baked image branch" >&2
@@ -1008,7 +1013,7 @@ grep -q '^TurnOffDisplayWhenIdle=true$' /etc/xdg/powerdevilrc
 grep -q '^TurnOffDisplayIdleTimeoutSec=900$' /etc/xdg/powerdevilrc
 grep -q '^TurnOffDisplayIdleTimeoutWhenLockedSec=900$' /etc/xdg/powerdevilrc
 grep -q '^AutoSuspendAction=0$' /etc/xdg/powerdevilrc
-if ! locale -a | grep -Eiq '^en_US\.(utf8|utf-8)$'; then
+if ! grep -Eiq '^en_US\.(utf8|utf-8)$' < <(locale -a); then
     echo "en_US.UTF-8 locale is not installed" >&2
     exit 1
 fi

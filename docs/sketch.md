@@ -180,7 +180,7 @@ See [`open-questions.md`](open-questions.md). The ones that still block a first 
 
 ## Where the ISO lives
 
-`main/wasd` on the NAS (`smb://angelwatch.local/main/wasd`) is the only published copy of the ISO. When `wasd.click` exists, the site points at that share for the download. The domain waits until an image has actually booted.
+Hammerite copies each finished ISO to `main/wasd` on the NAS (`smb://angelwatch.local/main/wasd`). The public downloads are `https://downloads.wasd.run/WASD.iso` and `WASD-nvidia.iso` for the default channel, and `WASD-hardcore.iso` and `WASD-nvidia-hardcore.iso` for hardcore. The site is https://wasd.run.
 
 Icons and wallpapers stay in this git repo (`wasd-icons/`, `wasd-wallpapers/`). The image build copies those folders into the system, so an update to the art is in the next image without a separate upload. GitHub's builder cannot see the NAS, which is why the pictures live here and the finished ISO file lives there. No ISOs in git.
 
