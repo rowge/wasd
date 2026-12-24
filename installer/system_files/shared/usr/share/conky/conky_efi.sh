@@ -2,12 +2,7 @@
 
 set -u
 TMPBASE=$(mktemp -d /tmp/conky_efi.XXXX) || exit 0
-cleanup() {
-  # Called from the EXIT trap.
-  # shellcheck disable=SC2317
-  [ -d "$TMPBASE" ] && rmdir "$TMPBASE"
-}
-trap cleanup EXIT
+trap '[ -d "$TMPBASE" ] && rmdir "$TMPBASE"' EXIT
 
 seen=""
 

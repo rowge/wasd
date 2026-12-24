@@ -1013,7 +1013,7 @@ grep -q '^TurnOffDisplayWhenIdle=true$' /etc/xdg/powerdevilrc
 grep -q '^TurnOffDisplayIdleTimeoutSec=900$' /etc/xdg/powerdevilrc
 grep -q '^TurnOffDisplayIdleTimeoutWhenLockedSec=900$' /etc/xdg/powerdevilrc
 grep -q '^AutoSuspendAction=0$' /etc/xdg/powerdevilrc
-if ! locale -a | grep -Eiq '^en_US\.(utf8|utf-8)$'; then
+if ! grep -Eiq '^en_US\.(utf8|utf-8)$' < <(locale -a); then
     echo "en_US.UTF-8 locale is not installed" >&2
     exit 1
 fi
