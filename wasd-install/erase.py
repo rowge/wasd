@@ -213,6 +213,29 @@ def checked_wifi(data):
         raise Refuse("Choose the network again. Nothing was erased.")
 
 
+def checked_displays(data):
+    if "displays" not in data:
+        return
+    disp = data["displays"]
+    allowed = {"lock_refresh", "lock_layout", "basic_graphics", "monitors"}
+    if not isinstance(disp, dict) or not set(disp).issubset(allowed):
+        raise Refuse("The display settings could not be read. Nothing was erased.")
+    for flag in ("lock_refresh", "lock_layout", "basic_graphics"):
+        if flag in disp and not isinstance(disp[flag], bool):
+            raise Refuse("The display settings could not be read. Nothing was erased.")
+    mons = disp.get("monitors")
+    if mons is not None:
+        if not isinstance(mons, list) or len(mons) > 16:
+            raise Refuse("The display settings could not be read. Nothing was erased.")
+        mon_allowed = {
+            "hardware_id", "connector", "label", "enabled", "primary",
+            "width", "height", "refresh_hz", "x", "y", "rotation", "scale",
+        }
+        for item in mons:
+            if not isinstance(item, dict) or not set(item).issubset(mon_allowed):
+                raise Refuse("The display settings could not be read. Nothing was erased.")
+
+
 def checked_tcp(data):
     if "tcp" not in data:
         return
@@ -249,6 +272,7 @@ def load_choices(payload):
     reject_secrets(data)
     checked_wifi(data)
     checked_tcp(data)
+    checked_displays(data)
     user = data.get("user") or ""
     hostname = data.get("hostname") or ""
     device = data.get("device") or ""

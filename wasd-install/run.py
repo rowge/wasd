@@ -263,7 +263,8 @@ def qml_app(save_path, shot_dir, live):
             ("launchers", {"page": 2, "appsOpen": "launchers"}),
             ("agents", {"page": 2, "appsOpen": "agents"}),
             ("system", {"page": 3, "networkOpen": False}),
-            ("disk", {"page": 4}),
+            ("displays", {"page": 4}),
+            ("disk", {"page": 5}),
         ]
         for name, props in pages:
             for key, value in props.items():
@@ -288,7 +289,7 @@ def qml_app(save_path, shot_dir, live):
                 window.setProperty("userName", "alex")
                 continue
             grab(shot / f"{name}.png")
-        window.setProperty("page", 4)
+        window.setProperty("page", 5)
         window.setProperty("gamesOpen", False)
         pump(50)
         games_head = quick.findChild(QQuickItem, "gamesDrive")
@@ -499,7 +500,7 @@ def qml_app(save_path, shot_dir, live):
         window.setProperty("setPassword", True)
         window.setProperty("password", "not-stored")
         window.setProperty("passwordAgain", "not-stored")
-        window.setProperty("page", 4)
+        window.setProperty("page", 5)
         window.saveChoices()
         pump(100)
         secret_text = Path(save_path).read_text()
@@ -539,7 +540,7 @@ def qml_app(save_path, shot_dir, live):
             }],
         }))
         window.setProperty("gamesOpen", False)
-        window.setProperty("page", 4)
+        window.setProperty("page", 5)
         pump(50)
         if quick.findChild(QQuickItem, "gamesPartition") is not None:
             raise SystemExit("the /games checkbox showed on the only drive")
@@ -1361,10 +1362,10 @@ def qml_app(save_path, shot_dir, live):
             raise SystemExit("the copied failure told them to remove the USB")
         if window.property("liveSession") is True:
             raise SystemExit("the check restarted a live session")
-        if not QMetaObject.invokeMethod(window, "showPage", Q_ARG("QVariant", 4)):
+        if not QMetaObject.invokeMethod(window, "showPage", Q_ARG("QVariant", 5)):
             raise SystemExit("showPage did not leave the failure")
         pump(50)
-        if window.property("installStage") or int(window.property("page") or 0) != 4:
+        if window.property("installStage") or int(window.property("page") or 0) != 5:
             raise SystemExit(f"the failure stayed up: {window.property('installStage')} page {window.property('page')}")
         saved_disk = {
             "name": "Samsung 990",

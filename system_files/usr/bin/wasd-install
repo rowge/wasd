@@ -6,10 +6,19 @@
 set -euo pipefail
 
 net_pid=""
+disp_pid=""
+disp_port_file=""
 cleanup() {
     if [[ -n $net_pid ]]; then
         kill "$net_pid" 2>/dev/null || true
         wait "$net_pid" 2>/dev/null || true
+    fi
+    if [[ -n $disp_pid ]]; then
+        kill "$disp_pid" 2>/dev/null || true
+        wait "$disp_pid" 2>/dev/null || true
+    fi
+    if [[ -n $disp_port_file ]]; then
+        rm -f "$disp_port_file" 2>/dev/null || true
     fi
 }
 trap cleanup EXIT
@@ -20,13 +29,30 @@ if [[ -r /proc/cmdline ]] && grep -qw rd.live.image /proc/cmdline; then
 elif [[ -d /run/initramfs/live ]] && [[ -n $(ls -A /run/initramfs/live 2>/dev/null || true) ]]; then
     live=1
 fi
-# The window and the network helper share one random token. It travels in
+# The window and the local helpers share one random token. It travels in
 # the environment, never on a command line. wasd-qml reads it and clears it.
 WASD_HELPER_TOKEN=$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
 export WASD_HELPER_TOKEN
 if [[ $live -eq 1 && -x /usr/libexec/wasd-network ]]; then
     /usr/libexec/wasd-network --serve &
     net_pid=$!
+fi
+
+disp_args=()
+if [[ -x /usr/libexec/wasd-display-guard ]]; then
+    disp_port_file=$(mktemp /tmp/wasd-display-port.XXXXXX)
+    /usr/libexec/wasd-display-guard --serve --port-file "$disp_port_file" &
+    disp_pid=$!
+    for _ in $(seq 1 40); do
+        if [[ -s $disp_port_file ]]; then
+            disp_port=$(tr -d '[:space:]' < "$disp_port_file")
+            if [[ $disp_port =~ ^[0-9]+$ ]]; then
+                disp_args=(--display-port "$disp_port")
+            fi
+            break
+        fi
+        sleep 0.05
+    done
 fi
 
 open_qml() {
@@ -45,4 +71,4 @@ open_qml() {
     echo "WASD Install needs its window tool, and this image does not have it." >&2
     return 127
 }
-open_qml /usr/share/wasd/install/Main.qml
+open_qml /usr/share/wasd/install/Main.qml "${disp_args[@]}"

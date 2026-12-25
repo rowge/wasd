@@ -1,0 +1,5 @@
+#!/bin/bash
+# Open WASD Settings (Look, Displays, Launchers). The window is Qt 6 QML.
+
+set -euo pipefail
+exec python3 /usr/libexec/wasd-settings "$@"

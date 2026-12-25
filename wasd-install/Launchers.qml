@@ -373,7 +373,7 @@ Window {
                     anchors.top: parent.top
                     anchors.bottom: parent.bottom
                     anchors.right: parent.right
-                    anchors.rightMargin: 14
+                    anchors.rightMargin: 18
                     contentWidth: width
                     contentHeight: listColumn.height
                     clip: true
@@ -381,28 +381,7 @@ Window {
                     flickableDirection: Flickable.VerticalFlick
                     interactive: contentHeight > height
 
-                    // The mouse wheel moves the list 1.5 times as far as Qt's default
-                    // Flickable step, which is wheelScrollLines (3) * 24 px per notch.
-                    WheelHandler {
-                        onWheel: function(event) {
-                            var maxY = Math.max(0, listFlick.contentHeight - listFlick.height)
-                            if (maxY <= 0)
-                                return
-                            var pixels = 0
-                            if (event.pixelDelta.y !== 0) {
-                                // Touchpad: pixelDelta is already in pixels.
-                                pixels = event.pixelDelta.y * 1.5
-                            } else if (event.angleDelta.y !== 0) {
-                                // Mouse wheel: one notch is 120, which Qt moves 72 px.
-                                pixels = event.angleDelta.y / 120 * 72 * 1.5
-                            } else {
-                                return
-                            }
-                            listFlick.cancelFlick()
-                            listFlick.contentY = Math.max(0, Math.min(maxY, listFlick.contentY - pixels))
-                            event.accepted = true
-                        }
-                    }
+                    WasdWheel { flickable: listFlick }
 
                 Column {
                     id: listColumn
@@ -683,54 +662,13 @@ Window {
                 }
                 }
 
-                Rectangle {
+                WasdScrollBar {
+                    flickable: listFlick
+                    thumbColor: win.brass
+                    thumbObjectName: "launcherScroll"
                     anchors.right: parent.right
                     anchors.top: parent.top
                     anchors.bottom: parent.bottom
-                    width: 8
-                    radius: 4
-                    color: Qt.rgba(1, 1, 1, 0.08)
-                    visible: listFlick.contentHeight > listFlick.height
-                }
-
-                Rectangle {
-                    id: listBar
-                    objectName: "launcherScroll"
-                    visible: listFlick.contentHeight > listFlick.height
-                    width: 8
-                    radius: 4
-                    color: win.brass
-                    anchors.right: parent.right
-                    height: Math.min(parent.height, Math.max(36, listFlick.visibleArea.heightRatio * parent.height))
-                    Binding on y {
-                        when: !listBarMouse.drag.active
-                        value: {
-                            var span = listFrame.height - listBar.height
-                            var maxY = listFlick.contentHeight - listFlick.height
-                            if (span <= 0 || maxY <= 0)
-                                return 0
-                            return listFlick.contentY / maxY * span
-                        }
-                    }
-
-                    MouseArea {
-                        id: listBarMouse
-                        anchors.fill: parent
-                        drag.target: parent
-                        drag.axis: Drag.YAxis
-                        drag.minimumY: 0
-                        drag.maximumY: Math.max(0, listFrame.height - listBar.height)
-                        cursorShape: Qt.PointingHandCursor
-                        onPositionChanged: {
-                            if (!drag.active)
-                                return
-                            var span = listFrame.height - listBar.height
-                            var maxY = listFlick.contentHeight - listFlick.height
-                            if (span <= 0 || maxY <= 0)
-                                return
-                            listFlick.contentY = Math.max(0, Math.min(maxY, listBar.y / span * maxY))
-                        }
-                    }
                 }
             }
 

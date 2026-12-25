@@ -19,6 +19,8 @@ Item {
         flickableDirection: Flickable.VerticalFlick
         interactive: contentHeight > height
 
+        WasdWheel { flickable: scroller }
+
         Column {
             id: column
             width: scroller.width
@@ -500,6 +502,15 @@ Item {
         }
     }
 
+    WasdScrollBar {
+        flickable: scroller
+        thumbColor: host.brass
+        anchors.top: scroller.top
+        anchors.bottom: scroller.bottom
+        anchors.right: parent.right
+        anchors.rightMargin: 12
+    }
+
     PageFooter {
         id: diskFoot
         anchors.left: parent.left
@@ -514,7 +525,7 @@ Item {
         showGo: host.showEraseButton
         altText: host.gamesAltLabel
         note: host.savedLine
-        onBack: host.page = 3
+        onBack: host.page = 4
         onGo: host.installOrConfirm()
         onAlt: host.chooseDrives()
     }
