@@ -97,3 +97,7 @@ A Minecraft shaders instance was pre-seeded in PolyMC on hardcore (4ad8d54). It 
 ## December 12 audit hardening (2026-12-12 to 2026-12-19)
 
 WASD was hardened per the December 12 audit: no-follow privileged writes, auth_admin_keep on org.wasd.* actions with first-boot-only rules, signed image pulls, and safer disk, rollback, and download handling (7ab6dad). It shipped on normal in f5bd600.
+
+## Theme pack accepts SHA-256 pins (2026-12-12 to 2026-12-19)
+
+The theme pack accepts SHA-256 pins, and MD5 pins are still accepted (637f9b7). It shipped on normal in f5bd600.
