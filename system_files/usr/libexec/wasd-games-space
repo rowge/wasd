@@ -1,0 +1,211 @@
+#!/usr/bin/env python3
+"""Warn once a day when the drive mounted at /games is low on free space.
+
+The games drive is low when its free space is under 20 GiB or under 10% of
+its size, whichever is smaller. A large drive warns below 20 GiB. A small
+drive warns below 10%. The last warning time is kept in the user's state
+folder, so a drive that stays low warns at most once a day.
+
+Nothing happens on the live ISO, when /games is missing, or when no games
+drive is mounted at /games. A missing games drive is left for its own check.
+"""
+
+import os
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+GAMES = Path("/games")
+GIB = 1024 ** 3
+LIMIT = 20 * GIB
+FRACTION = 0.10
+DAY = 24 * 60 * 60
+
+
+def is_live(cmdline, live_dir=Path("/run/initramfs/live")):
+    if "rd.live.image" in str(cmdline or "").split():
+        return True
+    try:
+        return live_dir.is_dir() and any(live_dir.iterdir())
+    except OSError:
+        return False
+
+
+def threshold(total):
+    return min(LIMIT, total * FRACTION)
+
+
+def is_low(free, total):
+    return total > 0 and free < threshold(total)
+
+
+def due(last, now):
+    """True when no warning went out in the last day."""
+    if last is None:
+        return True
+    return not (0 <= now - last < DAY)
+
+
+def state_path():
+    base = os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")
+    return Path(base) / "wasd" / "games-space-warned"
+
+
+def read_last(path):
+    try:
+        return float(path.read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return None
+
+
+def message(free):
+    return (
+        f"/games has {free / GIB:.1f} GiB free. "
+        "Free some space before installing another game."
+    )
+
+
+def notify(text):
+    try:
+        proc = subprocess.run(
+            ["notify-send", "--app-name=WASD", "--icon=wasd-logo", "--urgency=normal",
+             "Games drive", text],
+            check=False,
+            capture_output=True,
+        )
+    except OSError:
+        return False
+    return proc.returncode == 0
+
+
+def check(games=GAMES, stamp=None, now=None, live=None, mounted=os.path.ismount,
+          usage=shutil.disk_usage, send=notify):
+    if live is None:
+        try:
+            cmdline = Path("/proc/cmdline").read_text(encoding="utf-8")
+        except OSError:
+            cmdline = ""
+        live = is_live(cmdline)
+    if live or not games.is_dir() or not mounted(games):
+        return "skipped"
+    try:
+        space = usage(games)
+    except OSError:
+        return "skipped"
+    if stamp is None:
+        stamp = state_path()
+    if now is None:
+        now = time.time()
+    if not is_low(space.free, space.total):
+        # Space came back, so the next time it runs low it warns right away.
+        try:
+            stamp.unlink()
+        except OSError:
+            pass
+        return "ok"
+    if not due(read_last(stamp), now):
+        return "recent"
+    if not send(message(space.free)):
+        return "notify-failed"
+    try:
+        stamp.parent.mkdir(parents=True, exist_ok=True)
+        stamp.write_text(f"{now:.0f}\n", encoding="utf-8")
+    except OSError:
+        pass
+    return "warned"
+
+
+def self_check():
+    import tempfile
+    from collections import namedtuple
+
+    Usage = namedtuple("Usage", "total used free")
+
+    def fail(text):
+        raise SystemExit(text)
+
+    # Threshold: 20 GiB on a large drive, 10% on a small one.
+    if threshold(2000 * GIB) != LIMIT:
+        fail("a large drive did not use 20 GiB")
+    if threshold(100 * GIB) != 10 * GIB:
+        fail("a small drive did not use 10%")
+    if is_low(19 * GIB, 2000 * GIB) is False or is_low(21 * GIB, 2000 * GIB):
+        fail("the 20 GiB limit is wrong")
+    if is_low(150 * GIB, 2000 * GIB):
+        fail("10% of a large drive was treated as the limit")
+    if is_low(9 * GIB, 100 * GIB) is False or is_low(11 * GIB, 100 * GIB):
+        fail("the 10% limit is wrong")
+    if is_low(0, 0):
+        fail("an empty size was treated as low")
+
+    # Once a day.
+    now = 1_800_000_000.0
+    if not due(None, now):
+        fail("a first warning was held back")
+    if due(now - DAY + 60, now):
+        fail("a second warning went out within a day")
+    if not due(now - DAY, now):
+        fail("a warning a day later was held back")
+    if not due(now + 3600, now):
+        fail("a clock that moved back held the warning")
+
+    if not is_live("BOOT_IMAGE=x rd.live.image quiet", Path("/nonexistent")):
+        fail("the live ISO was missed")
+    if is_live("BOOT_IMAGE=x quiet", Path("/nonexistent")):
+        fail("an installed system looked live")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        games = tmp / "games"
+        stamp = tmp / "state" / "games-space-warned"
+        sent = []
+        low = Usage(1000 * GIB, 990 * GIB, 10 * GIB)
+        fine = Usage(1000 * GIB, 500 * GIB, 500 * GIB)
+
+        def run(now, space=low, **kw):
+            return check(games=games, stamp=stamp, now=now, live=False,
+                         mounted=kw.pop("mounted", lambda _p: True),
+                         usage=lambda _p: space, send=lambda t: sent.append(t) or True, **kw)
+
+        if run(now) != "skipped":
+            fail("a missing /games was not skipped")
+        games.mkdir()
+        if run(now, mounted=lambda _p: False) != "skipped":
+            fail("an unmounted /games was not skipped")
+        if check(games=games, stamp=stamp, now=now, live=True, send=sent.append) != "skipped":
+            fail("the live ISO was not skipped")
+        if sent:
+            fail("a skipped check sent a notification")
+
+        if run(now) != "warned" or len(sent) != 1:
+            fail("a low games drive did not warn")
+        if "10.0 GiB free" not in sent[0]:
+            fail(f"the warning did not name the free space: {sent[0]}")
+        if run(now + 3600) != "recent" or len(sent) != 1:
+            fail("a low games drive warned twice in a day")
+        if run(now + DAY) != "warned" or len(sent) != 2:
+            fail("a games drive still low a day later did not warn again")
+        if run(now + DAY + 60, space=fine) != "ok" or stamp.exists():
+            fail("recovered space did not clear the daily limit")
+        if run(now + DAY + 120) != "warned" or len(sent) != 3:
+            fail("a drive that ran low again did not warn")
+        stamp.unlink()
+        failed = check(games=games, stamp=stamp, now=now, live=False, mounted=lambda _p: True,
+                       usage=lambda _p: low, send=lambda _t: False)
+        if failed != "notify-failed" or stamp.exists():
+            fail("a notification that failed counted as a warning")
+    print("games space self-check ok")
+
+
+def main(argv):
+    if "--self-check" in argv:
+        self_check()
+        return 0
+    check()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

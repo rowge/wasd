@@ -267,6 +267,13 @@ test -L /usr/lib/systemd/user/graphical-session.target.wants/wasd-game-library.t
 test -L /usr/lib/systemd/user/graphical-session.target.wants/wasd-game-library.path
 grep -qxF 'ExecStart=/usr/libexec/wasd-game-library --scan' \
     /usr/lib/systemd/user/wasd-game-library.service
+# The games drive low-space warning. It checks at login and every hour,
+# and warns at most once a day.
+test -x /usr/libexec/wasd-games-space
+/usr/libexec/wasd-games-space --self-check
+test -L /usr/lib/systemd/user/graphical-session.target.wants/wasd-games-space.timer
+grep -qxF 'ExecStart=/usr/libexec/wasd-games-space' \
+    /usr/lib/systemd/user/wasd-games-space.service
 test -x /usr/libexec/bazzite-steam
 if grep -q wasd-steam-library /usr/libexec/bazzite-steam; then
     echo "the saved bazzite-steam script is the WASD wrapper" >&2
@@ -1382,6 +1389,11 @@ CLEAR_FILES = (
     "/usr/lib/systemd/user/wasd-game-library.path",
     "/usr/lib/systemd/user/graphical-session.target.wants/wasd-game-library.timer",
     "/usr/lib/systemd/user/graphical-session.target.wants/wasd-game-library.path",
+    # The games drive low-space warning, its timer, and the wants symlink.
+    "/usr/libexec/wasd-games-space",
+    "/usr/lib/systemd/user/wasd-games-space.service",
+    "/usr/lib/systemd/user/wasd-games-space.timer",
+    "/usr/lib/systemd/user/graphical-session.target.wants/wasd-games-space.timer",
     # The see-through Grok theme. The wants entry is a symlink.
     "/usr/libexec/wasd-grok-theme",
     "/usr/lib/systemd/user/wasd-grok-theme.service",

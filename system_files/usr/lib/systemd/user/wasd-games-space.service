@@ -1,0 +1,8 @@
+[Unit]
+Description=Warn when the games drive is low on space
+After=graphical-session.target
+ConditionPathIsDirectory=/games
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/wasd-games-space

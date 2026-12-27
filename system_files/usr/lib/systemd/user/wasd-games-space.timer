@@ -1,0 +1,10 @@
+[Unit]
+Description=Check the games drive for low space
+PartOf=graphical-session.target
+
+[Timer]
+OnActiveSec=2min
+OnUnitActiveSec=1h
+
+[Install]
+WantedBy=graphical-session.target
