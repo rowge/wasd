@@ -13,3 +13,7 @@ Spawn was added to WASD Launchers (23326b1). A follow-up note recorded that the 
 ## Games and Emulators in WASD Install and the Games menu (2026-11-18 to 2026-11-20)
 
 WASD Install gained a Games and Emulators step, and those apps were put in the Games menu, with Flatpak overrides for RetroArch, Dolphin, PCSX2, and RPCS3 (3d0d5c3). The change shipped on the normal image in 03ca800.
+
+## Faster install copy (2026-11-23 to 2026-11-24)
+
+The installer reads the live image in larger pieces and skips trimming a new games drive, so installing copies faster (9330ba8). It shipped on the normal image in 77c5cc8.
