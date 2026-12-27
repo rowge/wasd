@@ -65,3 +65,7 @@ The audit findings in the image and the installer were fixed (d58fe42). The buil
 ## Terminal greeting with the menu W and system stats (2026-12-04)
 
 Opening a terminal shows the menu W, drawn large, with the system stats beside it (729efb1).
+
+## Image signing login for cosign (2026-12-04)
+
+The build gives cosign the same GHCR login the image push already used, so signing the pushed image works (bf1ef62).
