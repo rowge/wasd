@@ -89,3 +89,7 @@ The image was trimmed by dropping Plasma stock wallpapers, duplicate CJK fonts, 
 ## Game-power fix (2026-12-11)
 
 wasd-game-power dropped the broken performance hold and kept the screen-on inhibit while a game is open (af3ac31). It shipped on normal in b5b8896.
+
+## Minecraft shader instances in PolyMC (2026-12-12 to 2026-12-19)
+
+A Minecraft shaders instance was pre-seeded in PolyMC on hardcore (4ad8d54). It became two instances, Shaders (Classic) and Shaders (Realistic), on every channel (3d4e1fc), and shipped on normal in f5bd600.
