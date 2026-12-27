@@ -93,3 +93,7 @@ wasd-game-power dropped the broken performance hold and kept the screen-on inhib
 ## Minecraft shader instances in PolyMC (2026-12-12 to 2026-12-19)
 
 A Minecraft shaders instance was pre-seeded in PolyMC on hardcore (4ad8d54). It became two instances, Shaders (Classic) and Shaders (Realistic), on every channel (3d4e1fc), and shipped on normal in f5bd600.
+
+## December 12 audit hardening (2026-12-12 to 2026-12-19)
+
+WASD was hardened per the December 12 audit: no-follow privileged writes, auth_admin_keep on org.wasd.* actions with first-boot-only rules, signed image pulls, and safer disk, rollback, and download handling (7ab6dad). It shipped on normal in f5bd600.
