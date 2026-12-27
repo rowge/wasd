@@ -9,3 +9,7 @@ WASD installs the Anton font, and fontconfig answers Impact and Impact Condensed
 ## Spawn in WASD Launchers (2026-11-18)
 
 Spawn was added to WASD Launchers (23326b1). A follow-up note recorded that the sign-in test covers Spawn (00b19ad).
+
+## Games and Emulators in WASD Install and the Games menu (2026-11-18 to 2026-11-20)
+
+WASD Install gained a Games and Emulators step, and those apps were put in the Games menu, with Flatpak overrides for RetroArch, Dolphin, PCSX2, and RPCS3 (3d0d5c3). The change shipped on the normal image in 03ca800.
