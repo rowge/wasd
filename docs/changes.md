@@ -49,3 +49,7 @@ The installer offers Sunshine and OpenDeck as unchecked apps (13d5e9e, 358d20b).
 ## Linux Epic Games launcher and its Proton choice (2026-12-02 to 2026-12-04)
 
 The Linux Epic Games launcher was added beside the Windows installer (f187f6e, f3ffa52). Linux Epic games were first run on the same Proton as the Windows launcher (fa7c091, fb8d40f), then on GE-Proton so Fortnite can play a trailer (886a0a0). Later, Epic's current Proton is left in place when Bazzite can run it (713385d).
+
+## Easy Anti-Cheat boot settings (2026-12-02)
+
+kexec is disabled at boot for Easy Anti-Cheat (fec3f5f). Kernel lockdown and the Intel IOMMU are turned on at boot as well (f296dce).
