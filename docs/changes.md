@@ -21,3 +21,7 @@ The installer reads the live image in larger pieces and skips trimming a new gam
 ## Xwayland client cap raised to 2048 (2026-11-23 to 2026-11-24)
 
 Xwayland starts with a client cap of 2048 on every image (391445d), and the Xwayland programs were kept with the rest of the image in the update layers (5ec4b23). It shipped on the normal image in 77c5cc8.
+
+## Games drive added to Steam (2026-11-25 to 2026-11-26)
+
+Steam was set up to use the games drive (6814e66), and Bazzite's update layer was cleared on the saved Steam script so the change sticks (f4ce123). It shipped on the normal image in 593837a.
