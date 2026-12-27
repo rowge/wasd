@@ -81,3 +81,7 @@ Grok uses the terminal theme so the rest of the window stays see-through, while 
 ## Game library: launcher games and ROMs become Steam shortcuts (2026-12-08 to 2026-12-11)
 
 Games from WASD Launchers go into the Steam library as shortcuts that open the right launcher (7ea80fb). /games/roms has folders whose ROMs join the same library and start in their emulator (6c08b36). The game library files stay with the rest of the image (4930785), and it shipped on normal in b5b8896.
+
+## Smaller image (2026-12-10 to 2026-12-11)
+
+The image was trimmed by dropping Plasma stock wallpapers, duplicate CJK fonts, package docs, the Bazzite offline manual, the AWS library, extra OCR languages, and four heavy Expose themes (ab5ed2e). It shipped on normal in b5b8896.
