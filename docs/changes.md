@@ -29,3 +29,7 @@ Steam was set up to use the games drive (6814e66), and Bazzite's update layer wa
 ## /games as the default, with an existing Windows Steam library (2026-11-27 to 2026-11-28)
 
 The installer makes /games the default and uses a Windows Steam library when one is already there (6647adf). It shipped on the normal image in e24b9c4.
+
+## Install order shown, Game Jolt and Spawn checked (2026-11-27 to 2026-11-28)
+
+WASD Install shows the install order before the Install WASD button, and Game Jolt and Spawn start checked (65df651). The image check was updated to allow that button (ad62872). It shipped on the normal image in e24b9c4.
