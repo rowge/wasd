@@ -85,3 +85,7 @@ Games from WASD Launchers go into the Steam library as shortcuts that open the r
 ## Smaller image (2026-12-10 to 2026-12-11)
 
 The image was trimmed by dropping Plasma stock wallpapers, duplicate CJK fonts, package docs, the Bazzite offline manual, the AWS library, extra OCR languages, and four heavy Expose themes (ab5ed2e). It shipped on normal in b5b8896.
+
+## Game-power fix (2026-12-11)
+
+wasd-game-power dropped the broken performance hold and kept the screen-on inhibit while a game is open (af3ac31). It shipped on normal in b5b8896.
