@@ -77,3 +77,7 @@ The driver-key warning stops when the Universal Blue key is already enrolled (11
 ## See-through Grok terminal theme (2026-12-05)
 
 Grok uses the terminal theme so the rest of the window stays see-through, while the band behind a sent message stays solid (f669513, c538e64). It was noted for the next hardcore image in 98bbfa0 and shipped on normal in d197477.
+
+## Game library: launcher games and ROMs become Steam shortcuts (2026-12-08 to 2026-12-11)
+
+Games from WASD Launchers go into the Steam library as shortcuts that open the right launcher (7ea80fb). /games/roms has folders whose ROMs join the same library and start in their emulator (6c08b36). The game library files stay with the rest of the image (4930785), and it shipped on normal in b5b8896.
