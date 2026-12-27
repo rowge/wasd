@@ -61,3 +61,7 @@ A stale GnuPG keybox lock is dropped before the wallet opens, so the key still o
 ## December 4 audit fixes and per-channel build queue (2026-12-04)
 
 The audit findings in the image and the installer were fixed (d58fe42). The build workflow now queues each channel on its own, so a hardcore push can sit beside a waiting normal build on the one builder.
+
+## Terminal greeting with the menu W and system stats (2026-12-04)
+
+Opening a terminal shows the menu W, drawn large, with the system stats beside it (729efb1).
