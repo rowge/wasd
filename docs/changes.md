@@ -109,3 +109,7 @@ The installer shows friendly labels for Spawn, Game Jolt, Games, and Emulators (
 ## Faster and thicker scrolling (2026-12-17 to 2026-12-25)
 
 WASD Launchers scrolls 1.5 times as far per mouse-wheel step (7e1eb2f). Scrollbars were made thicker and mouse-wheel scrolling faster across the WASD apps (96c5a6c). It shipped on normal in 61fd3ac.
+
+## Display guard, installer Displays step, and unified WASD Settings (2026-12-19 to 2026-12-25)
+
+A display guard keeps refresh rates and monitor layout after wake, the installer gained a Displays step, and Look, Displays, and Launchers were combined into one WASD Settings app (96c5a6c). The Displays checkbox labels and the Launchers background were fixed in 7a85085. It shipped on normal in 61fd3ac.
