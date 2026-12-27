@@ -113,3 +113,7 @@ WASD Launchers scrolls 1.5 times as far per mouse-wheel step (7e1eb2f). Scrollba
 ## Display guard, installer Displays step, and unified WASD Settings (2026-12-19 to 2026-12-25)
 
 A display guard keeps refresh rates and monitor layout after wake, the installer gained a Displays step, and Look, Displays, and Launchers were combined into one WASD Settings app (96c5a6c). The Displays checkbox labels and the Launchers background were fixed in 7a85085. It shipped on normal in 61fd3ac.
+
+## /games low-space warning (2026-12-27)
+
+Hardcore warns once a day when the drive mounted at /games is low on space, below 20 GiB free or below 10% free, whichever is smaller (266d099). It is still in testing and is not on the normal download.
