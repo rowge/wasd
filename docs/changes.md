@@ -45,3 +45,7 @@ On a reinstall, the first screen offers the last install's choices, says where W
 ## Sunshine and OpenDeck offered in the installer (2026-11-28 to 2026-12-05)
 
 The installer offers Sunshine and OpenDeck as unchecked apps (13d5e9e, 358d20b). They reached the normal image in 91e665b and 417afb7.
+
+## Linux Epic Games launcher and its Proton choice (2026-12-02 to 2026-12-04)
+
+The Linux Epic Games launcher was added beside the Windows installer (f187f6e, f3ffa52). Linux Epic games were first run on the same Proton as the Windows launcher (fa7c091, fb8d40f), then on GE-Proton so Fortnite can play a trailer (886a0a0). Later, Epic's current Proton is left in place when Bazzite can run it (713385d).
