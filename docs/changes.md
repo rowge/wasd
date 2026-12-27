@@ -37,3 +37,7 @@ WASD Install shows the install order before the Install WASD button, and Game Jo
 ## Saved Wi-Fi profile and scrolling Wi-Fi list (2026-11-27 to 2026-11-28)
 
 The Wi-Fi chosen during install is saved as a NetworkManager profile in its connection directory, and NetworkManager is allowed to read that file (871a239, 7b31906). The Wi-Fi networks show in a scrolling frame and the saved profile is kept (56803bf). It shipped on the normal image in e24b9c4.
+
+## Saved choices on reinstall, and restoring the previous home (2026-11-28 to 2026-11-29)
+
+On a reinstall, the first screen offers the last install's choices, says where Wi-Fi is chosen, and can show the passphrase (ca7fef6, dedaf87). The saved choices are read from the games drive even when it is not mounted yet (2cc792c), and this shipped on normal in 665720f. A one-click reinstall also restores the previous home directory (cfe7a0a).
