@@ -53,3 +53,7 @@ The Linux Epic Games launcher was added beside the Windows installer (f187f6e, f
 ## Easy Anti-Cheat boot settings (2026-12-02)
 
 kexec is disabled at boot for Easy Anti-Cheat (fec3f5f). Kernel lockdown and the Intel IOMMU are turned on at boot as well (f296dce).
+
+## Stale GnuPG keybox lock cleared before the wallet opens (2026-12-03)
+
+A stale GnuPG keybox lock is dropped before the wallet opens, so the key still opens after a reboot (44bdbdb). The helper was kept with the rest of the image in the update layers (41d9f0a).
