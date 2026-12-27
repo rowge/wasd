@@ -25,3 +25,7 @@ Xwayland starts with a client cap of 2048 on every image (391445d), and the Xway
 ## Games drive added to Steam (2026-11-25 to 2026-11-26)
 
 Steam was set up to use the games drive (6814e66), and Bazzite's update layer was cleared on the saved Steam script so the change sticks (f4ce123). It shipped on the normal image in 593837a.
+
+## /games as the default, with an existing Windows Steam library (2026-11-27 to 2026-11-28)
+
+The installer makes /games the default and uses a Windows Steam library when one is already there (6647adf). It shipped on the normal image in e24b9c4.
