@@ -33,3 +33,7 @@ The installer makes /games the default and uses a Windows Steam library when one
 ## Install order shown, Game Jolt and Spawn checked (2026-11-27 to 2026-11-28)
 
 WASD Install shows the install order before the Install WASD button, and Game Jolt and Spawn start checked (65df651). The image check was updated to allow that button (ad62872). It shipped on the normal image in e24b9c4.
+
+## Saved Wi-Fi profile and scrolling Wi-Fi list (2026-11-27 to 2026-11-28)
+
+The Wi-Fi chosen during install is saved as a NetworkManager profile in its connection directory, and NetworkManager is allowed to read that file (871a239, 7b31906). The Wi-Fi networks show in a scrolling frame and the saved profile is kept (56803bf). It shipped on the normal image in e24b9c4.
