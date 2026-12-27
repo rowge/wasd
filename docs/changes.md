@@ -69,3 +69,7 @@ Opening a terminal shows the menu W, drawn large, with the system stats beside i
 ## Image signing login for cosign (2026-12-04)
 
 The build gives cosign the same GHCR login the image push already used, so signing the pushed image works (bf1ef62).
+
+## Driver-key warning fixes (2026-12-05 to 2026-12-12)
+
+The driver-key warning stops when the Universal Blue key is already enrolled (11fa68e). The installer warns before install when Secure Boot is on and the driver key is not enrolled (4f8dcdb), and that shipped on normal in f5bd600.
