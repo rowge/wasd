@@ -17,3 +17,7 @@ WASD Install gained a Games and Emulators step, and those apps were put in the G
 ## Faster install copy (2026-11-23 to 2026-11-24)
 
 The installer reads the live image in larger pieces and skips trimming a new games drive, so installing copies faster (9330ba8). It shipped on the normal image in 77c5cc8.
+
+## Xwayland client cap raised to 2048 (2026-11-23 to 2026-11-24)
+
+Xwayland starts with a client cap of 2048 on every image (391445d), and the Xwayland programs were kept with the rest of the image in the update layers (5ec4b23). It shipped on the normal image in 77c5cc8.
