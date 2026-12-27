@@ -101,3 +101,7 @@ WASD was hardened per the December 12 audit: no-follow privileged writes, auth_a
 ## Theme pack accepts SHA-256 pins (2026-12-12 to 2026-12-19)
 
 The theme pack accepts SHA-256 pins, and MD5 pins are still accepted (637f9b7). It shipped on normal in f5bd600.
+
+## Friendly installer labels (2026-12-13 to 2026-12-19)
+
+The installer shows friendly labels for Spawn, Game Jolt, Games, and Emulators (6956439). It shipped on normal in f5bd600.
