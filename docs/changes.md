@@ -105,3 +105,7 @@ The theme pack accepts SHA-256 pins, and MD5 pins are still accepted (637f9b7). 
 ## Friendly installer labels (2026-12-13 to 2026-12-19)
 
 The installer shows friendly labels for Spawn, Game Jolt, Games, and Emulators (6956439). It shipped on normal in f5bd600.
+
+## Faster and thicker scrolling (2026-12-17 to 2026-12-25)
+
+WASD Launchers scrolls 1.5 times as far per mouse-wheel step (7e1eb2f). Scrollbars were made thicker and mouse-wheel scrolling faster across the WASD apps (96c5a6c). It shipped on normal in 61fd3ac.
