@@ -73,3 +73,7 @@ The build gives cosign the same GHCR login the image push already used, so signi
 ## Driver-key warning fixes (2026-12-05 to 2026-12-12)
 
 The driver-key warning stops when the Universal Blue key is already enrolled (11fa68e). The installer warns before install when Secure Boot is on and the driver key is not enrolled (4f8dcdb), and that shipped on normal in f5bd600.
+
+## See-through Grok terminal theme (2026-12-05)
+
+Grok uses the terminal theme so the rest of the window stays see-through, while the band behind a sent message stays solid (f669513, c538e64). It was noted for the next hardcore image in 98bbfa0 and shipped on normal in d197477.
