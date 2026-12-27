@@ -57,3 +57,7 @@ kexec is disabled at boot for Easy Anti-Cheat (fec3f5f). Kernel lockdown and the
 ## Stale GnuPG keybox lock cleared before the wallet opens (2026-12-03)
 
 A stale GnuPG keybox lock is dropped before the wallet opens, so the key still opens after a reboot (44bdbdb). The helper was kept with the rest of the image in the update layers (41d9f0a).
+
+## December 4 audit fixes and per-channel build queue (2026-12-04)
+
+The audit findings in the image and the installer were fixed (d58fe42). The build workflow now queues each channel on its own, so a hardcore push can sit beside a waiting normal build on the one builder.
