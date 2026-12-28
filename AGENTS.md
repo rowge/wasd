@@ -78,12 +78,12 @@ Whenever Benjamin says there is a new Bazzite update or a new pin, or any OS cha
 5. Publish the site. A site page that changed goes to wasd.run in the same update. If it is in the build, it is on the live page. From the `main` checkout on the machine holding the Cloudflare token, with `deno` on `PATH` (`~/.deno/bin/deno`):
 
 ```sh
-export CLOUDFLARE_API_TOKEN="$(cat "$HOME/.config/cloudflare/api_token")"
-export CLOUDFLARE_ACCOUNT_ID=f194dc8b41b42b51848367c48c5a3999
-deno run -A npm:wrangler@4.45.2 pages deploy site --project-name wasd --branch main
+scripts/deploy-site.sh
 ```
 
-The token stays in that file. The Pages project is `wasd`. The folder is `site/`. The production branch is `main`. That deploy is what https://wasd.run serves. The pages.dev host is `wasd-v7v.pages.dev`.
+`scripts/deploy-site.sh` runs that same Cloudflare Pages deploy first, then uploads `site/` to the Bunny Storage zone `wasd`, which https://wasd-site.b-cdn.net serves, and purges that pull zone's cache. Each page is also stored as `<page>/index.html` so extensionless URLs such as `/about` work on Bunny. `scripts/deploy-site.sh --bunny-only` updates only the Bunny copy, and `--dry-run` shows what the Bunny upload would change. A Bunny failure is reported and makes the script exit nonzero, but the Cloudflare deploy has already happened. The Bunny storage password is `~/.config/bunny/wasd-site.storage-password` and the Bunny API key is `~/.config/bunny/api-key`, both outside the repo.
+
+The Cloudflare token stays in `~/.config/cloudflare/api_token`. The Pages project is `wasd`. The folder is `site/`. The production branch is `main`. That deploy is what https://wasd.run serves. The pages.dev host is `wasd-v7v.pages.dev`.
 
 6. Push `main` with `git push origin main`. Push the hardcore worktree with `git push origin hardcore` so Build WASD starts when the commit touches a build path. Do that before any normal build.
 7. Leave `normal` where it is until Benjamin has tested the hardcore build and signed off.
