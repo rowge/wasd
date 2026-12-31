@@ -290,8 +290,38 @@ lint:
         echo "shellcheck could not be found. Please install it."
         exit 1
     fi
-    # Run shellcheck on all Bash scripts
-    find . -iname "*.sh" -type f -exec shellcheck "{}" ';'
+    # Run shellcheck on every shell script, including extensionless files
+    # whose first line is a shell shebang.
+    python3 - <<'PY'
+    import os, subprocess
+    from pathlib import Path
+
+    def is_shell(path):
+        if path.suffix == ".sh":
+            return True
+        try:
+            first = path.read_bytes().splitlines()[:1]
+        except OSError:
+            return False
+        if not first:
+            return False
+        line = first[0].decode("utf-8", "replace")
+        if not line.startswith("#!"):
+            return False
+        lowered = line.lower()
+        return any(token in lowered for token in ("/sh", "/bash", "env sh", "env bash", "env -s bash", "dash"))
+
+    files = []
+    for dirpath, dirnames, filenames in os.walk("."):
+        dirnames[:] = [name for name in dirnames if name != ".git"]
+        for name in filenames:
+            path = Path(dirpath) / name
+            if is_shell(path):
+                files.append(str(path))
+    if not files:
+        raise SystemExit("no shell scripts found")
+    raise SystemExit(subprocess.run(["shellcheck", "-x", *sorted(files)]).returncode)
+    PY
 
 # Runs shfmt on all Bash scripts
 format:

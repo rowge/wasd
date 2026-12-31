@@ -218,8 +218,9 @@ for device in $(lsblk -o PATH -nQ 'PARTTYPE=="'$efi'" && !MOUNTPOINTS' 2> /dev/n
     mount["$device"]="-o ro -t vfat $device"
 done
 
-export mnt=$(mktemp -d)
-trap "rmdir '$mnt'" EXIT
+mnt=$(mktemp -d)
+export mnt
+trap 'rmdir "$mnt"' EXIT
 
 for device in "${!mount[@]}"; do
     export device

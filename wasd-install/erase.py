@@ -125,6 +125,8 @@ HOME_RSYNC = [
     "--exclude",
     ".local/share/Trash",
 ]
+RSYNC_MISSING = "rsync is not installed. Nothing was erased."
+RSYNC_RESTORE_MISSING = "rsync is not installed. The home directory was not restored."
 DOWNLOADS_NOTE_NAME = "Downloads were left out.txt"
 COPY_NOTE_NAME = "Home copy still on the games drive.txt"
 DOWNLOADS_NOTE = (
@@ -3175,6 +3177,12 @@ def backup_credit(dest):
     return home_bytes(dest)
 
 
+def require_rsync(message):
+    """Name a missing rsync. subprocess reports that as a missing home copy."""
+    if shutil.which("rsync") is None:
+        raise Refuse(message)
+
+
 def copy_home_tree(source, dest, exclude=None, delete=False):
     """Copy one home directory. The caller mounts the disks and unmounts them."""
     dest = Path(dest)
@@ -3183,8 +3191,11 @@ def copy_home_tree(source, dest, exclude=None, delete=False):
     dest.parent.mkdir(mode=0o755, exist_ok=True)
     dest.mkdir(mode=0o700, exist_ok=True)
     argv = home_rsync_argv(source, dest, exclude=exclude, delete=delete)
+    require_rsync(RSYNC_MISSING)
     try:
         result = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    except FileNotFoundError as exc:
+        raise Refuse(RSYNC_MISSING) from exc
     except OSError as exc:
         raise Refuse("The home directory could not be copied. Nothing was erased.") from exc
     if result.returncode != 0:
@@ -3321,12 +3332,16 @@ def restore_home(plan, home, jail, user):
         pending = home_note_path(GAMES_MOUNT, user, "pending")
         left_out = downloads_note.is_file() and not downloads_note.is_symlink()
         try:
+            if shutil.which("rsync") is None:
+                raise FileNotFoundError("rsync")
             result = subprocess.run(
                 home_rsync_argv(source, home),
                 stdin=subprocess.DEVNULL,
                 capture_output=True,
                 text=True,
             )
+        except FileNotFoundError as exc:
+            raise AccountProblem(f"{RSYNC_RESTORE_MISSING}. {HOME_LEFT}") from exc
         except OSError as exc:
             raise AccountProblem(f"the home directory was not restored. {HOME_LEFT}") from exc
         if result.returncode != 0:
@@ -6283,8 +6298,41 @@ def self_check():
     print("erase self-check ok")
 
 
+def check_missing_rsync():
+    """A missing rsync names rsync. The home-copy sentence is the wrong report."""
+    saved = os.environ.get("PATH", "")
+    try:
+        os.environ["PATH"] = "/var/empty-wasd-no-rsync"
+        if shutil.which("rsync") is not None:
+            raise SystemExit("the missing-rsync check still found rsync")
+        with tempfile.TemporaryDirectory(prefix="wasd-home-rsync-") as tmp:
+            root = Path(tmp)
+            source = root / "src"
+            dest = root / "dest"
+            source.mkdir()
+            dest.mkdir()
+            (source / "note").write_text("hello")
+            try:
+                copy_home_tree(source, dest)
+            except Refuse as exc:
+                text = str(exc)
+                if "rsync" not in text:
+                    raise SystemExit(f"a missing rsync was reported as: {text}")
+                if text == "The home directory could not be copied. Nothing was erased.":
+                    raise SystemExit("a missing rsync was reported as a home copy failure")
+            else:
+                raise SystemExit("a missing rsync still copied the home directory")
+            if (dest / "note").exists():
+                raise SystemExit("a missing rsync wrote into the home copy")
+    finally:
+        os.environ["PATH"] = saved
+
+
 def check_home_copy():
     """The home copy keeps a file, a mode, and a link, and it skips the cache."""
+    check_missing_rsync()
+    if shutil.which("rsync") is None:
+        return
     rev = "ab" * 32
     with tempfile.TemporaryDirectory(prefix="wasd-home-check-") as tmp:
         root = Path(tmp)

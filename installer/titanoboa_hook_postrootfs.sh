@@ -69,7 +69,7 @@ SECUREBOOT_DOC_URL="https://docs.bazzite.gg/sb"
 SECUREBOOT_DOC_URL_QR="/usr/share/ublue-os/secure_boot_qr.png"
 
 # Bazzite anaconda profile
-: ${VARIANT_ID:?}
+: "${VARIANT_ID:?}"
 
 echo "WASD release $VERSION_ID ($VERSION_CODENAME)" >/etc/system-release
 
@@ -352,6 +352,8 @@ fi
 # Change default pins for KDE
 if [[ $desktop_env == kde ]]; then
     sed -i '/const allPanels/,$d' /usr/share/plasma/layout-templates/org.kde.plasma.desktop.defaultPanel/contents/layout.js
+    # sed's $ is the last line, not a shell variable.
+    # shellcheck disable=SC2016
     sed -i '$r /usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/bazzite-pins.js' /usr/share/plasma/layout-templates/org.kde.plasma.desktop.defaultPanel/contents/layout.js
 fi
 

@@ -54,6 +54,6 @@ Older copies of this set also sit on the NAS:
 - Installer header and sidebar
 - ISO volume icon
 - Installer `.desktop` icon
-- Favicon, once there is a site
+- Favicon is `site/favicon.png`
 
 When we import, import **specific files into a curated `artwork/` tree** (logo, wordmark, plymouth, login, wallpapers). Do not copy the old project directories. The USB menu stays black and white, with no picture.

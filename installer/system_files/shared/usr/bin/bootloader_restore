@@ -1,4 +1,5 @@
 #!/usr/bin/env -S /usr/bin/pkexec --keep-cwd /usr/bin/bash
+# shellcheck shell=bash
 
 set -o pipefail
 if [[ $DEBUG -eq 1 ]]; then

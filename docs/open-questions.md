@@ -66,7 +66,7 @@ What is "everything included" for an FPS PC?
 ## Out of scope for v1 (unless we change our minds)
 
 - Own package repo / COPR
-- The public site is `site/`. The front page links AMD and Intel, then NVIDIA, at the GitHub release files `WASD.iso` and `WASD-nvidia.iso`. Those files are uploaded only when asked. ISOs are not attached to GitHub on every build.
+- The public site is `site/`. The front page links AMD and Intel, then NVIDIA, at `https://downloads.wasd.run/WASD.iso` and `WASD-nvidia.iso`. Hardcore is the pair under those buttons.
 - Official support forum
 - ARM / handheld images
 - Shipping games themselves
