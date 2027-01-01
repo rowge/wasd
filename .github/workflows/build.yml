@@ -74,6 +74,21 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
+      - name: Acquire shared Hammerite build lock
+        run: |
+          (
+            exec 9<>/var/lock/hammerite-os-build.lock
+            flock -w 7200 9
+            echo "$$" > "$RUNNER_TEMP/hammerite-lock.pid"
+            sleep 14400
+          ) >/dev/null 2>&1 &
+          for _ in $(seq 1 7200); do
+            [ -s "$RUNNER_TEMP/hammerite-lock.pid" ] && exit 0
+            sleep 1
+          done
+          echo "Timed out waiting for /var/lock/hammerite-os-build.lock" >&2
+          exit 1
+
       - name: Check the builder
         run: |
           set -euo pipefail
@@ -369,6 +384,14 @@ jobs:
             cat "/mnt/wasd/${name}.sha256"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Release shared Hammerite build lock
+        if: always()
+        run: |
+          if [ -s "$RUNNER_TEMP/hammerite-lock.pid" ]; then
+            kill "$(cat "$RUNNER_TEMP/hammerite-lock.pid")" 2>/dev/null || true
+            rm -f "$RUNNER_TEMP/hammerite-lock.pid"
+          fi
 
       - name: Free builder disk
         if: always()
