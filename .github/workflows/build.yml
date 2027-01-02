@@ -47,6 +47,8 @@ concurrency:
   group: wasd-hammerite-${{ github.ref_name }}
   cancel-in-progress: false
 
+permissions: read-all
+
 jobs:
   build:
     name: Image and live ISO (${{ matrix.variant }})
@@ -228,10 +230,12 @@ jobs:
             installer/
 
       - name: Build the ISO
+        env:
+          COMPRESSION: ${{ inputs.compression }}
         run: |
           set -euo pipefail
           level=3
-          if [ "${{ inputs.compression }}" = "release" ]; then
+          if [ "$COMPRESSION" = "release" ]; then
             level=19
           fi
           echo "Squashfs zstd level ${level}"
